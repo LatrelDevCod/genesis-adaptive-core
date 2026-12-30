@@ -1,6 +1,7 @@
 """Read-only adapter for bounded, local JSON tables. Never returns the raw rows."""
 
 import math
+import os
 from statistics import mean, median
 
 from .perception import Observation
@@ -16,7 +17,13 @@ def summarize(source, table, field, where, equals):
         file = base / "datasets/studio.json"
     else:
         file = (base if source == "tempos" else DATA) / "datasets" / (source + ".json")
-    if file.resolve() != file or file.is_symlink() or file.is_reserved():
+    # Python 3.13 added os.path.isreserved on Windows. Path.is_reserved was removed in 3.15.
+    reserved = (
+        os.path.isreserved(file)
+        if hasattr(os.path, "isreserved")
+        else (os.name == "nt" and file.is_reserved())
+    )
+    if reserved or file.resolve() != file or file.is_symlink():
         raise PermissionError("unexpected path")
 
     def pick(obj, path):

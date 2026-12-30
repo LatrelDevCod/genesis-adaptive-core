@@ -80,9 +80,7 @@ class Operational(unittest.TestCase):
 
     def test_rule_planner_composes_goals(self):
         planner = RulePlanner()
-        combined = planner.propose(
-            "somar 10 e 7; somar 25 e 17", self.catalog, {"approved": []}
-        )
+        combined = planner.propose("somar 10 e 7; somar 25 e 17", self.catalog, {"approved": []})
         self.assertEqual(planner.last["operators"], ["sum", "sum"])
         self.assertEqual(planner.last["planner"], "rules")
         self.assertEqual(planner.last["confidence"], 1.0)
@@ -124,7 +122,12 @@ class Operational(unittest.TestCase):
 
     def test_rule_planner_rejects_unknown_or_invalid(self):
         planner = RulePlanner()
-        for goal in ("dançar tango", "somar", "somar 1", "somar " + " e ".join(map(str, range(13)))):
+        for goal in (
+            "dançar tango",
+            "somar",
+            "somar 1",
+            "somar " + " e ".join(map(str, range(13))),
+        ):
             with self.assertRaises(UnsupportedGoal, msg=goal):
                 planner.propose(goal, self.catalog)
         with self.assertRaises(ValueError):
@@ -137,7 +140,12 @@ class Operational(unittest.TestCase):
         planner = AutoPlanner()
         text = json.dumps(
             mission(
-                {"id": "s", "tool": "math.sum", "args": {"a": 2, "b": 3}, "after": ["$last.total", "eq", 5]}
+                {
+                    "id": "s",
+                    "tool": "math.sum",
+                    "args": {"a": 2, "b": 3},
+                    "after": ["$last.total", "eq", 5],
+                }
             )
         )
         proposal = planner.propose(text, self.catalog)
@@ -215,7 +223,9 @@ class Operational(unittest.TestCase):
         world.observe("oficina", Observation("filesystem", {"state": "fixed"}))
         ctx = world.context()
         self.assertEqual(ctx["fresh"], ["desktop", "oficina"])
-        self.assertEqual(ctx["facts"], {"desktop": {"available": True}, "oficina": {"state": "fixed"}})
+        self.assertEqual(
+            ctx["facts"], {"desktop": {"available": True}, "oficina": {"state": "fixed"}}
+        )
         now[0] += 11
         ctx = world.context()
         self.assertEqual(ctx["fresh"], ["oficina"])
@@ -262,11 +272,15 @@ class Operational(unittest.TestCase):
         self.assertNotIn("environment", stale)
         self.assertEqual(stale_tools, tools)
 
-        project, tools = propose("criar projeto cronometro e testar", {"project": {"matches": True}})
+        project, tools = propose(
+            "criar projeto cronometro e testar", {"project": {"matches": True}}
+        )
         self.assertEqual(project["environment"], {"project": "matches"})
         self.assertEqual(project["world"], ["project"])
         self.assertEqual(tools, ["project.test"])
-        differ, tools = propose("criar projeto cronometro e testar", {"project": {"matches": False}})
+        differ, tools = propose(
+            "criar projeto cronometro e testar", {"project": {"matches": False}}
+        )
         self.assertEqual(differ["environment"], {"project": "differs"})
         self.assertIn("project.inspect", tools)
         self.assertIn("project.build", tools)
@@ -380,7 +394,8 @@ class Operational(unittest.TestCase):
         world.observe(
             "oficina",
             Observation(
-                "filesystem", {"project": "oficina", "state": "fixed", "matches": True, "passed": True}
+                "filesystem",
+                {"project": "oficina", "state": "fixed", "matches": True, "passed": True},
             ),
         )
         now[0] += 31
@@ -451,9 +466,7 @@ class Operational(unittest.TestCase):
         agent = self.agent(planner=NeedsWorld(), world=world)
         result = agent.achieve("somar 2 e 5")
         self.assertEqual(result["status"], "complete", result)
-        self.assertEqual(
-            seen, [{}, {"project": "oficina", "state": "absent", "matches": False}]
-        )
+        self.assertEqual(seen, [{}, {"project": "oficina", "state": "absent", "matches": False}])
         goal_events = [e for e in self.events if e["path"] == "goal"]
         refreshes = [e for e in goal_events if e["kind"] == "world_refresh"]
         self.assertEqual(len(refreshes), 1)
@@ -537,7 +550,9 @@ class Operational(unittest.TestCase):
         self.assertEqual([a["status"] for a in fourth["attempts"]], ["failed", "failed"])
         self.assertEqual(self.asks, ["project.build"])
         self.assertEqual(target.read_text(encoding="utf8"), "# custom\n")
-        self.assertEqual(world.snapshot()["project"]["facts"], {"matches": False, "project": "cronometro"})
+        self.assertEqual(
+            world.snapshot()["project"]["facts"], {"matches": False, "project": "cronometro"}
+        )
 
     def test_agent_repairs_buggy_workshop_after_failed_attempt(self):
         self.env.oficina_seed()
@@ -556,9 +571,7 @@ class Operational(unittest.TestCase):
                 (run,),
             )
         ]
-        self.assertEqual(
-            verified, ["oficina.inspect", "oficina.fix", "oficina.test"]
-        )
+        self.assertEqual(verified, ["oficina.inspect", "oficina.fix", "oficina.test"])
 
     def test_agent_reseeds_after_rollback_to_absent(self):
         real = self.tools["oficina.fix"]
@@ -587,9 +600,7 @@ class Operational(unittest.TestCase):
         self.assertEqual(rollbacks, ["oficina.seed"])
         self.assertEqual(self.env.oficina_state(), "fixed")
         self.assertEqual(calls["n"], 2)
-        self.assertEqual(
-            self.asks, ["oficina.seed", "oficina.fix", "oficina.seed", "oficina.fix"]
-        )
+        self.assertEqual(self.asks, ["oficina.seed", "oficina.fix", "oficina.seed", "oficina.fix"])
         run = result["attempts"][1]["run"]
         verified = [
             r[0]
@@ -685,9 +696,7 @@ class Operational(unittest.TestCase):
         record = self.mem.goal_get(paused["id"])
         self.assertEqual(record["status"], "paused")
         run_id = paused["attempts"][0]["run"]
-        self.assertEqual(
-            self.mem.mission_get(run_id), record["state"]["current"]["mission"]
-        )
+        self.assertEqual(self.mem.mission_get(run_id), record["state"]["current"]["mission"])
 
         state["limit"] = None
         events.clear()
@@ -723,7 +732,7 @@ class Operational(unittest.TestCase):
         runner = Engine(
             self.mem,
             self.tools,
-            allow=lambda n, a: (self.asks.append(n) or True),
+            allow=lambda n, a: self.asks.append(n) or True,
             stop=lambda: state["limit"] is not None and state["verified"] >= state["limit"],
             emit=emit,
         )
@@ -1036,7 +1045,11 @@ class Operational(unittest.TestCase):
                     }
                 )
                 payload = json.dumps(
-                    {"choices": [{"message": {"content": "```json\n" + json.dumps(planned) + "\n```"}}]}
+                    {
+                        "choices": [
+                            {"message": {"content": "```json\n" + json.dumps(planned) + "\n```"}}
+                        ]
+                    }
                 ).encode("utf8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -1112,9 +1125,7 @@ class Operational(unittest.TestCase):
 
     def test_cli_goal_pause_resume_world_and_skills(self):
         home = self.path / "cli home"
-        out = self.invoke(
-            home, "goal", "somar 10 e 7; somar 25 e 17", "--pause-after", "1", code=1
-        )
+        out = self.invoke(home, "goal", "somar 10 e 7; somar 25 e 17", "--pause-after", "1", code=1)
         paused = json.loads(out.strip().splitlines()[-1])
         self.assertEqual(paused["status"], "paused")
         self.assertEqual(paused["attempts"][0]["status"], "paused")
@@ -1127,7 +1138,9 @@ class Operational(unittest.TestCase):
         self.assertEqual(resumed["id"], paused["id"])
 
         goals = json.loads(self.invoke(home, "goals"))
-        self.assertIn([paused["id"], "somar 10 e 7; somar 25 e 17", "complete"], [g[:3] for g in goals])
+        self.assertIn(
+            [paused["id"], "somar 10 e 7; somar 25 e 17", "complete"], [g[:3] for g in goals]
+        )
         world = json.loads(self.invoke(home, "world"))
         self.assertEqual(world, {})
 
@@ -1212,7 +1225,9 @@ class Operational(unittest.TestCase):
         self.assertEqual(resumed["confidence"], 1.0)
         rows = [json.loads(line) for line in out.strip().splitlines() if line.startswith("{")]
         self.assertEqual([r for r in rows if r.get("kind") == "authorization"], [])
-        verified = [r.get("tool") for r in rows if r.get("kind") == "verified" and r.get("path") != "goal"]
+        verified = [
+            r.get("tool") for r in rows if r.get("kind") == "verified" and r.get("path") != "goal"
+        ]
         self.assertEqual(verified, ["oficina.test", ""])
         db = sqlite3.connect(home / "genesis.sqlite3")
         new_grants = db.execute(
@@ -1227,7 +1242,11 @@ class Operational(unittest.TestCase):
         self.assertEqual(new_grants, [])
         self.assertEqual(all_grants, [("oficina.seed",), ("oficina.fix",)])
         self.assertEqual(
-            [r.get("tool") for r in rows if r.get("path") == "goal" and r.get("kind") == "complete"],
+            [
+                r.get("tool")
+                for r in rows
+                if r.get("path") == "goal" and r.get("kind") == "complete"
+            ],
             [""],
         )
 
@@ -1288,7 +1307,8 @@ class Operational(unittest.TestCase):
         self.assertEqual([r for r in rows if r.get("kind") == "authorization"], [])
         db = sqlite3.connect(home / "genesis.sqlite3")
         second_grants = db.execute(
-            "SELECT tool FROM events WHERE run=? AND kind='granted'", (second["attempts"][0]["run"],)
+            "SELECT tool FROM events WHERE run=? AND kind='granted'",
+            (second["attempts"][0]["run"],),
         ).fetchall()
         db.close()
         self.assertEqual(second_grants, [])

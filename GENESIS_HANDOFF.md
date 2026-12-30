@@ -1,5 +1,9 @@
 # GENESIS_HANDOFF · 0.5.0
 
+[Repositório público](https://github.com/LatrelDevCod/genesis-adaptive-core) · [Testes no GitHub Actions](https://github.com/LatrelDevCod/genesis-adaptive-core/actions)
+
+As notas abaixo descrevem os testes e o estado local antes do primeiro envio ao GitHub.
+
 **Data:** 29/12/2026 · **Versão:** `0.5.0` · **Repositório canônico:** `genesis-open-source` (local, branch `main`, sem remoto configurado) · **Publicação:** não realizada (aguardando autorização específica)
 
 Leia também: [README.pt-BR.md](README.pt-BR.md) · [Guia](docs/pt-BR/GUIA.md) · [Arquitetura](ARCHITECTURE.md) · [Testes](TESTES.md) · [ROADMAP.md](ROADMAP.md) · [AGENTS.md](AGENTS.md) · [CHANGELOG.md](CHANGELOG.md)

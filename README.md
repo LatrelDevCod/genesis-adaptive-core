@@ -4,6 +4,8 @@
 
 # GENESIS
 
+[![CI](https://github.com/LatrelDevCod/genesis-adaptive-core/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LatrelDevCod/genesis-adaptive-core/actions/workflows/ci.yml)
+
 GENESIS is a local Python automation framework for people who want to see what a task will do, approve changes and check the result. Describe a mission in JSON or state a goal in Portuguese or English, inspect the plan, then run it with a local SQLite history. A goal supervisor can replan after a failure and resume paused work, while a sourced environment model keeps verified observations. The core works offline using the Python standard library.
 
 **0.5.0 · Alpha**  |  **Python 3.11+**  |  **MIT**  |  **Windows integrations are experimental**

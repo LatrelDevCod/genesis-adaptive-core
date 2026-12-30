@@ -31,9 +31,7 @@ def _propose(planner, goal, catalog, context):
         signature = inspect.signature(planner.propose)
         parameters = list(signature.parameters.values())
         positional = [
-            p
-            for p in parameters
-            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+            p for p in parameters if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
         ]
         variadic = any(p.kind == p.VAR_POSITIONAL for p in parameters)
         keyword = any(p.name in ("context", "ctx") and p.kind == p.KEYWORD_ONLY for p in parameters)
@@ -260,9 +258,10 @@ class Agent:
                 status = "unplanned"
                 break
             except PLANNING_ERRORS as exc:
-                key = "invalid:" + hashlib.sha256(
-                    f"{type(exc).__name__}:{exc}".encode()
-                ).hexdigest()[:16]
+                key = (
+                    "invalid:"
+                    + hashlib.sha256(f"{type(exc).__name__}:{exc}".encode()).hexdigest()[:16]
+                )
                 if key in [a.get("fingerprint") for a in state["attempts"]]:
                     self._event(gid, "stalled", detail={"reason": "plano inválido repetido"})
                     status = "stalled"
@@ -384,6 +383,10 @@ class Agent:
         self._event(
             gid,
             status,
-            detail={"attempts": len(state["attempts"]), "ms": total_ms, "confidence": summary["confidence"]},
+            detail={
+                "attempts": len(state["attempts"]),
+                "ms": total_ms,
+                "confidence": summary["confidence"],
+            },
         )
         return summary

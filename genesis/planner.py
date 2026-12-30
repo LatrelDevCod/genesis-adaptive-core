@@ -145,9 +145,7 @@ def op_lab(b, ns, match, ctx):
 def op_software(b, ns, match, ctx):
     b.need("project.build", "project.inspect", "project.test")
     b.world("project")
-    failed = any(
-        str(f.get("tool", "")).startswith("project.") for f in (ctx.get("failures") or [])
-    )
+    failed = any(str(f.get("tool", "")).startswith("project.") for f in (ctx.get("failures") or []))
     facts = world_fact(ctx, "project")
     matches = facts.get("matches") if facts else None
     if isinstance(matches, bool):
@@ -223,9 +221,7 @@ def op_software(b, ns, match, ctx):
 def op_oficina(b, ns, match, ctx):
     b.need("oficina.seed", "oficina.inspect", "oficina.test", "oficina.fix")
     b.world("oficina")
-    failed = any(
-        str(f.get("tool", "")).startswith("oficina.") for f in (ctx.get("failures") or [])
-    )
+    failed = any(str(f.get("tool", "")).startswith("oficina.") for f in (ctx.get("failures") or []))
     facts = world_fact(ctx, "oficina")
     state = facts.get("state") if facts else None
     if isinstance(state, str):

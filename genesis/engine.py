@@ -42,7 +42,9 @@ class Tool:
         }
         if self.scope:
             doc["scope"] = (
-                self.scope if isinstance(self.scope, str) else getattr(self.scope, "__name__", "custom")
+                self.scope
+                if isinstance(self.scope, str)
+                else getattr(self.scope, "__name__", "custom")
             )
         return doc
 
@@ -183,7 +185,14 @@ class Engine:
                     output = t.call(**args)
                     if t.write:
                         st["undo"].append(
-                            [name, args, output, s["after"], st["index"], self.scope_key(name, args)]
+                            [
+                                name,
+                                args,
+                                output,
+                                s["after"],
+                                st["index"],
+                                self.scope_key(name, args),
+                            ]
                         )
                         obs = verify(t, args)
                     else:

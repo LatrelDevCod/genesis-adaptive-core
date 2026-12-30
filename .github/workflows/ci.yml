@@ -36,3 +36,4 @@ jobs:
           python -I -m genesis demo
           python -I -m genesis plan "@software"
           python -I -m genesis run "@analisar"
+          python -I -m genesis goal "somar 10 e 7; somar 25 e 17"

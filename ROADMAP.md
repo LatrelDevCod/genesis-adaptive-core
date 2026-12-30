@@ -46,7 +46,7 @@
 
 ## Pendências conhecidas ao fechar a 0.5.0
 
-- Publicação no GitHub/pacote não realizada (sem autorização específica; repositório local sem remoto configurado).
+- Código-fonte no [GitHub](https://github.com/LatrelDevCod/genesis-adaptive-core). A distribuição pelo PyPI continua pendente.
 - Provedor real de LLM não exercitado (apenas servidor HTTP local de teste); o protocolo `rationale["world"]` para planejadores customizados foi testado offline, não com um modelo real.
 - Planejamento sensível ao ambiente validado ao vivo para as fontes `oficina` e `project`; `desktop`/`studio` dependem de integrações externas e não foram exercitados nesta etapa (o mecanismo de refresh é o mesmo, coberto por testes unitários).
 - Corrida real de 2 voltas e recuperação do salto da 8ª pipa no laboratório MORRO não reexecutadas.

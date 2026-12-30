@@ -4,6 +4,8 @@
 
 # GENESIS
 
+[![Testes automatizados](https://github.com/LatrelDevCod/genesis-adaptive-core/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LatrelDevCod/genesis-adaptive-core/actions/workflows/ci.yml)
+
 A GENESIS é uma ferramenta de automação local em Python. Você descreve a tarefa em JSON ou diz um objetivo em português ou inglês, confere o plano, autoriza alterações e verifica o resultado. Um supervisor de objetivos pode replanejar após uma falha e retomar trabalhos pausados, enquanto um modelo de ambiente com fontes guarda observações verificadas. O histórico fica em um banco SQLite no seu computador. O núcleo funciona offline com a biblioteca padrão do Python.
 
 **0.5.0 · Alfa**  |  **Python 3.11+**  |  **MIT**  |  **Integrações experimentais no Windows**

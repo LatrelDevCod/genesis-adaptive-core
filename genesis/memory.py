@@ -116,7 +116,8 @@ class Memory:
 
     def world_all(self):
         return {
-            source: json.loads(doc) for source, doc in self.db.execute("SELECT source,doc FROM world")
+            source: json.loads(doc)
+            for source, doc in self.db.execute("SELECT source,doc FROM world")
         }
 
     def world_del(self, sources):
@@ -131,7 +132,9 @@ class Memory:
             )
 
     def goal_get(self, gid):
-        row = self.db.execute("SELECT goal,status,snapshot FROM goals WHERE id=?", (gid,)).fetchone()
+        row = self.db.execute(
+            "SELECT goal,status,snapshot FROM goals WHERE id=?", (gid,)
+        ).fetchone()
         if not row:
             return None
         return {"id": gid, "goal": row[0], "status": row[1], "state": json.loads(row[2])}
