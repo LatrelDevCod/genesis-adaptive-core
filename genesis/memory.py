@@ -21,6 +21,9 @@ class Memory:
         CREATE TABLE IF NOT EXISTS strategies(context TEXT,tool TEXT,wins INTEGER,
           losses INTEGER,updated REAL,PRIMARY KEY(context,tool));
         CREATE TABLE IF NOT EXISTS skills(name TEXT PRIMARY KEY,body TEXT,status TEXT,updated REAL);
+        CREATE TABLE IF NOT EXISTS world(source TEXT PRIMARY KEY,doc TEXT,updated REAL);
+        CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY,goal TEXT,status TEXT,snapshot TEXT,updated REAL);
+        CREATE TABLE IF NOT EXISTS missions(run TEXT PRIMARY KEY,body TEXT,updated REAL);
         """)
 
     def save(self, rid, mission, sig, status, state):
@@ -104,6 +107,87 @@ class Memory:
         return self.db.execute(
             "SELECT id,mission,status FROM runs ORDER BY updated DESC LIMIT ?", (limit,)
         ).fetchall()
+
+    def world_set(self, source, doc):
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO world VALUES(?,?,?)", (source, encode(doc), time.time())
+            )
+
+    def world_all(self):
+        return {
+            source: json.loads(doc) for source, doc in self.db.execute("SELECT source,doc FROM world")
+        }
+
+    def goal_save(self, gid, goal, status, state):
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO goals VALUES(?,?,?,?,?)",
+                (gid, goal, status, encode(state), time.time()),
+            )
+
+    def goal_get(self, gid):
+        row = self.db.execute("SELECT goal,status,snapshot FROM goals WHERE id=?", (gid,)).fetchone()
+        if not row:
+            return None
+        return {"id": gid, "goal": row[0], "status": row[1], "state": json.loads(row[2])}
+
+    def goal_list(self, limit=20):
+        return self.db.execute(
+            "SELECT id,goal,status,updated FROM goals ORDER BY updated DESC LIMIT ?", (limit,)
+        ).fetchall()
+
+    def mission_put(self, run, mission):
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO missions VALUES(?,?,?)", (run, encode(mission), time.time())
+            )
+
+    def mission_get(self, run):
+        row = self.db.execute("SELECT body FROM missions WHERE run=?", (run,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def last_failure(self, rid):
+        rows = self.db.execute(
+            "SELECT rowid,step,tool,kind,value FROM events WHERE run=? AND kind IN ('failed','failure') ORDER BY rowid",
+            (rid,),
+        ).fetchall()
+        parsed = []
+        for rowid, step, tool, kind, value in rows:
+            try:
+                data = json.loads(value) if value else {}
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                parsed.append((rowid, step, tool, kind, data))
+        mission = next(
+            (p for p in reversed(parsed) if p[3] == "failed" and "category" in p[4]), None
+        )
+        if mission:
+            cause = next(
+                (p for p in reversed(parsed) if p[3] == "failure" and p[0] < mission[0]), None
+            )
+            out = {
+                "step": cause[1] if cause else "mission",
+                "tool": cause[2] if cause else "",
+                "category": mission[4].get("category") or "implementation",
+                "type": cause[4].get("type", "failed") if cause else "failed",
+            }
+            if "error" in mission[4]:
+                out["error"] = mission[4]["error"]
+            return out
+        cause = next((p for p in reversed(parsed) if p[3] == "failure"), None)
+        if cause:
+            out = {
+                "step": cause[1],
+                "tool": cause[2],
+                "category": cause[4].get("category") or "implementation",
+                "type": cause[4].get("type", "failure"),
+            }
+            if "error" in cause[4]:
+                out["error"] = cause[4]["error"]
+            return out
+        return None
 
     def close(self):
         self.db.close()

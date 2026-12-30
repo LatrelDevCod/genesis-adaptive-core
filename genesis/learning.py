@@ -11,8 +11,11 @@ def fingerprint(m, plan, catalog):
     return hashlib.sha256(encode([m, plan, catalog]).encode()).hexdigest()
 
 
-def derive(engine, run, m, name):
+def derive(engine, run, m, name, allow_writes=False):
     check(validname(name), "skill name")
+    if m is None:
+        m = engine.mem.mission_get(run)
+        check(m is not None, "missão da execução não encontrada")
     variables, plan = compile_plan(m, engine.tools, engine.mem.approved())
     row = engine.mem.db.execute("SELECT status,signature FROM runs WHERE id=?", (run,)).fetchone()
     check(row == ("complete", fingerprint(m, plan, engine.catalog())), "unverified or changed plan")
@@ -38,10 +41,13 @@ def derive(engine, run, m, name):
         )
         item = {"id": s["id"]}
         if tool:
-            check(
-                not engine.tools[tool].write and tool in [s["tool"]] + s.get("fallback", []),
-                "read-only skill",
-            )
+            check(tool in [s["tool"]] + s.get("fallback", []), "declared tool")
+            if engine.tools[tool].write:
+                check(allow_writes, "read-only skill")
+                check(
+                    s.get("attempts", 1) == 1 and not s.get("fallback") and "after" in s,
+                    "verified write",
+                )
             item.update(tool=tool, args={k: freeze(v) for k, v in s.get("args", {}).items()})
             if "timeout" in s:
                 item["timeout"] = s["timeout"]

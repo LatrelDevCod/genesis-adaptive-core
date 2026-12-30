@@ -7,6 +7,7 @@ import tkinter as tk
 from contextlib import closing
 from tkinter import filedialog, messagebox, ttk
 
+from . import VERSION
 from .adapters import Adapters
 from .engine import Engine
 from .memory import Memory
@@ -106,7 +107,7 @@ class Console:
         rail = box(win, SIDE, padx=18, pady=22)
         rail.pack(side="left", fill="y")
         label(rail, "G E N E S I S", 18, GREEN, True).pack(fill="x")
-        label(rail, "ADAPTIVE CORE    /    0.3.0", 9, DIM).pack(fill="x")
+        label(rail, f"ADAPTIVE CORE    /    {VERSION}", 9, DIM).pack(fill="x")
         label(rail, "MISSÕES LOCAIS", 9, DIM, True).pack(fill="x", pady=(32, 9))
         self.items = []
         for f in sorted((ROOT / "missions").glob("*.json")):

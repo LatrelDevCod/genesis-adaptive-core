@@ -104,23 +104,88 @@ Para ver uma pausa, abra `python -m genesis gui`, selecione **Soma em etapas**, 
 
 O cancelamento ocorre entre operações. Uma chamada em andamento pode ultrapassar o prazo. Somente execuções pausadas podem ser retomadas. Após queda, falha ou escrita com efeito incerto, verifique o aplicativo antes de tentar novamente. O desfazimento depende da operação e dos recibos disponíveis.
 
+## Objetivos em palavras
+
+Em vez de escrever JSON, você pode dizer um objetivo. O planejador de regras offline reconhece estas famílias em português e inglês:
+
+```sh
+python -m genesis goal "somar 10 e 7; somar 25 e 17"
+python -m genesis goal "contar 2 cliques na bancada"
+python -m genesis goal "criar projeto cronometro e testar"
+python -m genesis goal "corrigir oficina"
+python -m genesis goal "observar desktop"
+python -m genesis goal "descobrir studio"
+python -m genesis goal "mapear ambiente"
+python -m genesis goal "analisar"
+python -m genesis goal "aprender"
+python -m genesis goal "usar habilidade NOME"
+```
+
+Junte até oito cláusulas com `;`, `depois`, `then` ou quebra de linha. Um objetivo numérico como `somar 10, 7 e 25` monta uma cadeia de passos `math.sum` com pós-condição; `bancada` ou `contar N cliques` monta um plano de leitura, espera, repetição e conferência. `criar projeto cronometro e testar` confere o projeto cronômetro, cria apenas se estiver ausente e roda os testes fixos depois da autorização. `corrigir oficina` é explicado abaixo. Objetivos desconhecidos mostram `status: unplanned` e não executam nada. Um objeto JSON passado ao `goal` continua aceito pelo planejador determinístico; todos os planos são compilados contra o catálogo de ferramentas antes do primeiro efeito.
+
+Toda escrita continua pedindo autorização uma vez. O supervisor de objetivos registra cada tentativa no SQLite, incluindo o motivo do plano (planejador, operadores, confiança) e a falha classificada. Numa falha, ele replaneja até `--max-attempts` (padrão 3, faixa 1–5), passando o histórico de falhas e o resumo do ambiente ao planejador. Negação de permissão termina com `status: denied` sem nova tentativa. Um plano que falhou nunca é repetido sem mudança, exceto uma tentativa extra para falha transitória de comunicação; plano repetido para com `status: stalled`. Execuções `paused` e `uncertain` não são repetidas automaticamente. O código de saída é 0 para `complete` e 1 para os outros estados de objetivo.
+
+### Pausar, retomar e consultar objetivos
+
+```sh
+python -m genesis goal "somar 10 e 7; somar 25 e 17" --pause-after 1
+python -m genesis goal --resume ID_DO_OBJETIVO
+python -m genesis goals
+```
+
+`--pause-after N` para antes do próximo passo assim que N passos verificados forem emitidos; o objetivo fica salvo como `paused` com a missão e o checkpoint da execução. `goal --resume ID` revalida o checkpoint e reobserva os efeitos anteriores antes de continuar; só aceita objetivo pausado. Um objetivo também pode pausar de novo ao retomar se `--pause-after` for informado outra vez. A retomada compara a assinatura do plano e os efeitos anteriores, então uma pasta alterada, janela de teste fechada ou pós-condição invalidada por uma escrita posterior exige inspeção antes de uma nova tentativa.
+
+### Oficina com falha proposital
+
+`corrigir oficina` usa uma pequena pasta sandbox em `GENESIS_HOME/oficina` com dois arquivos conhecidos: `media.py` e `test_media.py`. No início, `media()` retorna a soma em vez da média aritmética, então o comando de teste independente observa exatamente uma falha entre três testes. O plano é:
+
+1. `oficina.seed` (escrita, autorizada) grava os arquivos com falha.
+2. `oficina.test` roda o código de teste fixo em um processo filho isolado `python -I -S -` e precisa observar `passed: false`.
+3. `oficina.fix` (escrita, autorizada) substitui apenas `media.py`; a verificação roda os testes de novo e espera `state: fixed` e `passed: true`.
+4. `oficina.test` e uma afirmação confirmam o resultado corrigido outra vez.
+
+Execute o objetivo uma segunda vez: `oficina.seed` falha com segurança porque a pasta já existe. Como a última falha veio de `oficina.*`, o supervisor planeja uma árvore de recuperação que primeiro inspeciona o estado real. Conteúdo corrigido é testado de novo; conteúdo com falha é corrigido e testado; oficina ausente (por exemplo após um desfazimento) é criada e reparada; conteúdo alterado ou desconhecido nunca é sobrescrito e o objetivo termina `stalled` depois que o ramo de recuperação recusa continuar. Nenhum código ou caminho arbitrário do texto do objetivo chega ao sistema de arquivos ou a um shell; só os modelos fixos do sandbox e os contratos de ferramenta são usados.
+
+### Modelo de ambiente
+
+```sh
+python -m genesis world
+python -m genesis world --refresh
+```
+
+A tabela `world` guarda um retrato com fonte por área do ambiente (`desktop`, `studio`, `project`, `oficina`, `lab`), com fatos normalizados, confiança, horário da observação e situação de validade (`fresh` ou `stale`). Execuções de objetivos alimentam o modelo somente a partir de eventos verificados de forma independente (execuções completas, pausadas ou incertas; tentativas falhas com desfazimento não alimentam). `world --refresh` chama apenas consultas de leitura já presentes no catálogo (`desktop.observe`, `studio.discover`, `project.inspect`, `oficina.inspect`), relatando `fresh`, `uncertain` abaixo de 0,8 de confiança, `error` ou `unavailable`; ferramentas de escrita nunca são chamadas pelo refresh. `world` sem a opção apenas lê os fatos guardados e não contata integrações.
+
+### Provedores opcionais de planejamento
+
+O planejador padrão é offline e determinístico. Para permitir que um endpoint compatível com chat completions proponha JSON Mission V2 para objetivos que o planejador de regras não reconhece, configure o provedor e ative por comando:
+
+```powershell
+$env:GENESIS_LLM_URL = "http://127.0.0.1:11434/v1"
+$env:GENESIS_LLM_MODEL = "seu-modelo-local"
+python -m genesis goal "seu objetivo aqui" --provider llm
+```
+
+A URL pode ser HTTPS ou HTTP apenas para localhost/loopback; `GENESIS_LLM_KEY` é opcional e vira token Bearer. O provedor recebe o objetivo, o catálogo de ferramentas, nomes de habilidades aprovadas, o contexto das tentativas e o resumo do ambiente. A resposta é interpretada com rigor, compilada por `compile_plan`, continua sujeita à autorização de escritas e à verificação de pós-condições, e erros de planejamento são registrados e limitados como qualquer falha de planejamento. Nenhum provedor é incluído ou obrigatório, e a qualidade do modelo não é garantida. Sem `--provider llm`, nenhuma requisição de rede é feita.
+
 ## Aprendizado e habilidades
 
 Execute `python -m genesis learn genesis/data/exemplo_aprender.json` na raiz do código. Faça uma cópia e informe de 3 a 16 pares em `examples` e até 64 valores novos em `inputs`. Mantenha os tipos consistentes. A busca combina até quatro operações conhecidas. A regra encontrada é uma hipótese. Quando regras mínimas divergem, a resposta pode sugerir uma entrada para você informar o resultado correto. Os mesmos exemplos podem reutilizar a regra armazenada por 30 dias.
 
 O laboratório usa Q-learning com estados identificados por números e quatro ações. Cada mapa é treinado separadamente em uma pasta temporária. Execute `python -m tools.benchmark` na raiz para comparar 30 ensaios com um cálculo independente do menor caminho. O laboratório não aciona ferramentas MCP.
 
-Para registrar uma composição, use `python -m genesis propose genesis/data/habilidade.json` e depois `python -m genesis review genesis/data/habilidade.json`. Leia as etapas. Digite APROVAR ou APPROVE apenas se quiser registrar a versão exibida. Execute `python -m genesis run genesis/data/usar_habilidade.json`. O resultado é 42. Cada nome é único. Também é possível obter uma proposta de uma missão linear de leitura concluída com `python -m genesis derive score.json --run-id ID --name score42`. Use propose e review no arquivo gerado.
+Para registrar uma composição, use `python -m genesis propose genesis/data/habilidade.json` e depois `python -m genesis review genesis/data/habilidade.json`. Leia as etapas. Digite APROVAR ou APPROVE apenas se quiser registrar a versão exibida. Execute `python -m genesis run genesis/data/usar_habilidade.json`. O resultado é 42. Cada nome é único. Também é possível obter uma proposta de uma missão linear de leitura concluída com `python -m genesis derive score.json --run-id ID --name score42`, ou sem arquivo de missão para uma execução de objetivo com `python -m genesis derive --run-id ID --name NOME`. Use propose e review no arquivo gerado. Derivar uma habilidade que contém escrita verificada exige a opção explícita `--allow-writes`; uma habilidade de escrita só pode ser derivada de um passo de escrita com uma tentativa e pós-condição, e usá-la continua pedindo autorização em tempo de execução. Depois de aprovada, execute com `python -m genesis goal "usar habilidade NOME"`. Execuções com falha ou com ramificações são recusadas como fonte de habilidade em vez de adivinhar um episódio.
 
 ## Integrações opcionais
 
-A observação da área de trabalho usa o DeskDive no Windows. O botão do laboratório é acionado pela interface de teste do próprio aplicativo. A descoberta do Studio usa o [inicializador MCP oficial](https://create.roblox.com/docs/studio/mcp). O teste em **Descobrir Studio → Testar Play** exige a cópia local `MORRO_FREEROAM_TESTE.rbxl` em Edit. Esse arquivo não está incluído. Não use um mapa de produção. O Play executa os próprios scripts do mapa. Se perder a conexão, confira o Studio antes de repetir. Uma recusa de autenticação é informada sem copiar dados de acesso. A validação independente em uma sessão real continua pendente.
+A observação da área de trabalho usa o DeskDive no Windows. O botão do laboratório é acionado pela interface de teste do próprio aplicativo. A descoberta do Studio usa o [inicializador MCP oficial](https://create.roblox.com/docs/studio/mcp). O teste independente (`python -m genesis.studio --test-local-play`) exige a cópia local `MORRO_FREEROAM_TESTE.rbxl` em modo Edit. Esse arquivo não está incluído. Não use um mapa de produção. O Play executa os próprios scripts do mapa. Se perder a conexão, confira o Studio antes de repetir. Uma recusa de autenticação é informada sem copiar dados de acesso. O ciclo Edit → Play → Edit foi exercitado localmente em uma máquina Windows com o Studio durante a validação da 0.4.0; outras máquinas, versões ou mapas continuam sem confirmação. Só uma sessão atuante do DeskDive pode segurar o bloqueio de execução por vez, então termine outros clientes DeskDive antes de rodar um objetivo de desktop da GENESIS.
 
 ## Onde encontrar o código
 
 | Arquivo | Responsabilidade |
 | --- | --- |
+| [planner](../../genesis/planner.py) e [agent](../../genesis/agent.py) | Interpretar objetivos, compor ferramentas declaradas, supervisionar tentativas, replanejar e retomar. |
+| [world](../../genesis/world.py) e [providers](../../genesis/providers.py) | Retrato do ambiente com fontes e transporte opcional de provedor de planejamento. |
 | [planning](../../genesis/planning.py) e [engine](../../genesis/engine.py) | Compilar, ordenar, autorizar, executar e verificar. |
-| [memory](../../genesis/memory.py) e [learning](../../genesis/learning.py) | SQLite, pontuação de estratégias e propostas para revisão. |
+| [memory](../../genesis/memory.py) e [learning](../../genesis/learning.py) | SQLite, pontuação de estratégias, objetivos, missões e propostas para revisão. |
 | [inference](../../genesis/inference.py) e [reinforcement](../../genesis/reinforcement.py) | Inferência limitada e treino simulado. |
-| [adapters](../../genesis/adapters.py) e [studio](../../genesis/studio.py) | Ferramentas permitidas e controle do Studio local. |
+| [adapters](../../genesis/adapters.py) e [studio](../../genesis/studio.py) | Ferramentas permitidas, sandbox da oficina e controle do Studio local. |

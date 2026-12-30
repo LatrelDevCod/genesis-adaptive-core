@@ -1,4 +1,5 @@
 include README.pt-BR.md CHANGELOG.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md
+include AGENTS.md GENESIS_HANDOFF.md ARCHITECTURE.md TESTES.md ROADMAP.md
 recursive-include docs *.md *.svg
 recursive-include tests *.py *.json
 recursive-include tools *.py

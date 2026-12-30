@@ -4,9 +4,9 @@
 
 # GENESIS
 
-A GENESIS é uma ferramenta de automação local em Python. Você descreve a tarefa em JSON, confere as etapas, autoriza alterações e verifica o resultado. O histórico fica em um banco SQLite no seu computador. O núcleo funciona offline com a biblioteca padrão do Python.
+A GENESIS é uma ferramenta de automação local em Python. Você descreve a tarefa em JSON ou diz um objetivo em português ou inglês, confere o plano, autoriza alterações e verifica o resultado. Um supervisor de objetivos pode replanejar após uma falha e retomar trabalhos pausados, enquanto um modelo de ambiente com fontes guarda observações verificadas. O histórico fica em um banco SQLite no seu computador. O núcleo funciona offline com a biblioteca padrão do Python.
 
-**0.3.0 · Alfa**  |  **Python 3.11+**  |  **MIT**  |  **Integrações experimentais no Windows**
+**0.4.0 · Alfa**  |  **Python 3.11+**  |  **MIT**  |  **Integrações experimentais no Windows**
 
 ## Experimente em um minuto
 
@@ -24,6 +24,15 @@ python -m genesis run "@retomar"
 
 Para mudar a tarefa, copie o [exemplo de aprendizado](genesis/data/exemplo_aprender.json), altere os pares de entrada e saída e execute `python -m genesis learn meus-exemplos.json`.
 
+### Peça um objetivo
+
+```sh
+python -m genesis goal "somar 10 e 7; somar 25 e 17"
+python -m genesis goal "corrigir oficina"
+```
+
+4. **Diga o objetivo.** O primeiro comando separa duas etapas de soma, verifica cada resultado e mostra um resumo com `"status": "complete"`. O segundo pede autorização para duas escritas, cria uma pequena oficina com falha proposital em `media()`, observa o teste falhando, corrige o arquivo e testa de novo. Execute outra vez: a primeira tentativa falha com segurança porque a pasta já existe, o supervisor inspeciona o estado real, escolhe um plano de recuperação e verifica o projeto já corrigido sem sobrescrever alterações do usuário. O [guia](docs/pt-BR/GUIA.md) explica os objetivos aceitos, `--pause-after`, `goal --resume ID` e `world`.
+
 ## Comandos disponíveis
 
 | Comando após `python -m genesis` | O que acontece |
@@ -32,6 +41,11 @@ Para mudar a tarefa, copie o [exemplo de aprendizado](genesis/data/exemplo_apren
 | `check caminho.json` | Valida a missão antes de executá-la. |
 | `run "@software"` | Com sua autorização, cria um cronômetro na pasta local e testa o código conhecido. |
 | `run "@analisar"` | Analisa dados **fictícios** de uma corrida sem abrir o jogo. |
+| `goal "objetivo" [--pause-after N]` | Interpreta um objetivo em português ou inglês, planeja, autoriza escritas, executa, verifica e replaneja dentro de um limite de tentativas. `goal --resume ID` retoma um objetivo pausado. |
+| `goal "corrigir oficina"` | Executa o cenário da oficina: teste que falha de propósito, correção, novo teste e recuperação adaptativa quando o estado já existe. |
+| `goals` | Lista objetivos recentes, estados e identificadores. |
+| `world` e `world --refresh` | Mostram o retrato do ambiente com fontes ou o atualizam com consultas somente de leitura. |
+| `derive --run-id ID --name NAME` | Propõe uma habilidade reutilizável a partir de uma execução linear concluída; use `--allow-writes` apenas para composições de escrita revisadas. |
 | `history` e `report --run-id ID` | Localizam uma execução e mostram um resumo dos eventos. |
 | `gui` | Abre a central gráfica opcional em português com Tkinter. |
 
@@ -54,14 +68,18 @@ flowchart LR
 
 O motor prioriza as alternativas de leitura declaradas com base nos resultados anteriores. Um laboratório separado combina operações e aprende movimentos em um simulador. Ele não tem acesso ao teclado, ao desktop ou ao Studio. Uma regra descoberta não concede novas permissões.
 
+Acima do motor, o supervisor de objetivos pede um plano Mission V2 ao planejador, compila e valida tudo antes de qualquer efeito e registra cada tentativa. As falhas são classificadas (permissão, comunicação, ambiente, ferramenta, planejamento, implementação). Falhas de planejamento são limitadas por `--max-attempts`; o mesmo plano que falhou não é repetido, exceto uma nova tentativa transitória de comunicação; negação de permissão encerra na hora; execuções pausadas ou incertas nunca são repetidas automaticamente. Objetivos pausados retomam do checkpoint salvo do motor depois de reconferir os efeitos anteriores. O planejador de regras incluído funciona offline. Um provedor opcional compatível com chat completions só é usado com `--provider llm` e as variáveis `GENESIS_LLM_URL`, `GENESIS_LLM_MODEL` e, se preciso, `GENESIS_LLM_KEY`; a saída dele não recebe confiança especial.
+
+O modelo de ambiente guarda fatos com fonte, confiança, horário de observação e situação de validade (TTL) no SQLite. Execuções de objetivos só o atualizam com observações verificadas de forma independente, e `world --refresh` chama apenas consultas de leitura. Uma observação não verificada nunca vira fato confiável. Veja [ARCHITECTURE.md](ARCHITECTURE.md) para o mapa de módulos e fronteiras de confiança.
+
 ## Escopo e privacidade
 
-O estado local fica em `~/.genesis`. Para escolher outra pasta, defina `GENESIS_HOME`. O banco pode conter argumentos e observações. Revise as missões e os resumos antes de compartilhar. A pasta de trabalho não oferece isolamento de segurança do sistema operacional.
+O estado local fica em `~/.genesis`. Para escolher outra pasta, defina `GENESIS_HOME`. O banco guarda missões, objetivos, tentativas, eventos, fatos do ambiente e habilidades, podendo conter argumentos e observações normalizadas. Revise missões e resumos antes de compartilhar. A pasta de trabalho não oferece isolamento de segurança do sistema operacional. A observação do desktop registra fatos normalizados sem capturas de tela, texto digitado, títulos de janela ou nomes de processos de nós protegidos. Chamadas a provedores são opcionais: só então o objetivo, o catálogo de ferramentas, nomes de habilidades aprovadas, o contexto das tentativas e o resumo do ambiente são enviados ao endpoint configurado. A GENESIS não automatiza a interface do ChatGPT.
 
-DeskDive e Roblox Studio são integrações opcionais para Windows. O teste independente do Studio exige um mapa local específico, **ausente da distribuição**. O transporte foi testado com um servidor MCP simulado. A confirmação do controle independente em uma sessão real continua pendente. O pacote exclui o jogo em produção, configurações de conta, bancos locais e gravações privadas.
+DeskDive e Roblox Studio são integrações opcionais para Windows. O teste independente do Studio exige um mapa local específico, **ausente da distribuição**. O transporte foi testado com um servidor MCP simulado; o ciclo Edit → Play → Edit e a observação pelo DeskDive foram exercitados localmente no Windows na validação da 0.4.0 (veja [GENESIS_HANDOFF.md](GENESIS_HANDOFF.md)). Os resultados podem variar conforme a versão do Studio/DeskDive e outras plataformas continuam sem confirmação. O pacote exclui o jogo em produção, configurações de conta, bancos locais e gravações privadas.
 
 ## Desenvolvimento
 
-Na raiz do projeto, rode `python -m unittest discover -v`. Os testes offline usam dados fictícios e diretórios temporários. Consulte [como contribuir](CONTRIBUTING.md), o [histórico de versões](CHANGELOG.md) e o [código de conduta](CODE_OF_CONDUCT.md).
+Na raiz do projeto, rode `python -m unittest discover -v`. Os testes offline usam dados fictícios e diretórios temporários; os detalhes estão em [TESTES.md](TESTES.md) e [ROADMAP.md](ROADMAP.md). Consulte [como contribuir](CONTRIBUTING.md), as [orientações para agentes](AGENTS.md), a [arquitetura](ARCHITECTURE.md), o [histórico de versões](CHANGELOG.md) e o [código de conduta](CODE_OF_CONDUCT.md).
 
 Criado por Luis Augusto Gomes. Distribuído sob a [licença MIT](LICENSE).

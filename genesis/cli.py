@@ -1,4 +1,4 @@
-"""Command line for local missions. Planning never invokes an adapter."""
+"""Command line for local missions, goals and the environment model."""
 
 import argparse
 import json
@@ -8,11 +8,14 @@ from pathlib import Path
 
 from . import VERSION
 from .adapters import Adapters
+from .agent import Agent
 from .engine import Engine
 from .learning import derive, summary
 from .memory import Memory, encode
 from .paths import DATA, DB, bundled, prepare
+from .planner import AutoPlanner
 from .planning import compile_plan, load, validname
+from .world import World
 
 EFFECTS = {
     "desktop.observe": "desktop metadata",
@@ -20,9 +23,14 @@ EFFECTS = {
     "lab.read": "launch or read test window",
     "lab.press": "operate test window",
     "learn.lab": "local simulation",
+    "learn.transform": "local computation",
     "project.build": "write sample files",
     "project.test": "run fixed Python tests",
     "project.inspect": "read sample files",
+    "oficina.seed": "write sample files with deliberate fault",
+    "oficina.fix": "patch sample file",
+    "oficina.test": "run fixed Python tests",
+    "oficina.inspect": "read sample files",
     "records.stats": "read local dataset",
 }
 
@@ -47,18 +55,30 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="GENESIS • Local mission runner / Executor local")
     parser.add_argument("--version", action="version", version="GENESIS " + VERSION)
     sub = parser.add_subparsers(dest="mode", required=True)
-    for name in ("demo", "list", "history", "tools", "gui"):
-        sub.add_parser(name)
+    for name in ("demo", "list", "history", "tools", "gui", "goals", "world"):
+        cmd = sub.add_parser(name)
+        if name == "world":
+            cmd.add_argument("--refresh", action="store_true")
+    goal = sub.add_parser("goal")
+    goal.add_argument("goal", nargs="?", default="")
+    goal.add_argument("--resume")
+    goal.add_argument("--max-attempts", type=int, default=3)
+    goal.add_argument("--pause-after", type=int, default=None)
+    goal.add_argument("--provider", choices=["offline", "llm"], default="offline")
     for name in ("check", "plan", "run", "propose", "review", "derive", "learn", "report"):
         cmd = sub.add_parser(name)
-        if name != "report":
+        if name == "derive":
+            cmd.add_argument("file", nargs="?", help="JSON path; omit for goal runs")
+        elif name != "report":
             cmd.add_argument("file", help="JSON path or @mission / caminho JSON ou @missão")
         if name == "run":
             cmd.add_argument("--resume")
+            cmd.add_argument("--pause-after", type=int, default=None)
         if name in ("derive", "report"):
             cmd.add_argument("--run-id", required=True)
         if name == "derive":
             cmd.add_argument("--name", required=True)
+            cmd.add_argument("--allow-writes", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.mode == "list":
@@ -99,7 +119,11 @@ def main(argv=None):
 
 def dispatch(args):
     prepare()
+    pause = getattr(args, "pause_after", None)
+    if pause is not None and (type(pause) is not int or not 1 <= pause <= 500):
+        raise ValueError("pause-after deve estar entre 1 e 500")
     mem = Memory(DB)
+    progress = {"verified": 0}
 
     def ask(name, params):
         return input(f"Allow once / Autorizar uma vez {name} {encode(params)}? [YES/SIM] ") in (
@@ -107,17 +131,71 @@ def dispatch(args):
             "YES",
         )
 
+    def stop():
+        return pause is not None and progress["verified"] >= pause
+
+    def emit(row):
+        if row.get("kind") == "verified":
+            progress["verified"] += 1
+        print(encode(row))
+
     try:
         with Adapters(DATA) as env:
-            engine = Engine(mem, env.tools(), allow=ask, emit=lambda row: print(encode(row)))
+            engine = Engine(mem, env.tools(), allow=ask, stop=stop, emit=emit)
             if args.mode == "history":
                 print(encode(mem.history()))
                 return 0
             if args.mode == "tools":
                 print(encode(engine.catalog()))
                 return 0
+            if args.mode == "goals":
+                print(encode(mem.goal_list()))
+                return 0
+            if args.mode == "world":
+                world = World(mem)
+                if args.refresh:
+                    print(
+                        encode(
+                            {
+                                "refreshed": world.refresh(engine.tools),
+                                "snapshot": world.snapshot(),
+                            }
+                        )
+                    )
+                else:
+                    print(encode(world.snapshot()))
+                return 0
+            if args.mode == "goal":
+                if args.resume and args.goal:
+                    raise ValueError("use --resume ID sem texto de objetivo")
+                if not args.resume and not args.goal.strip():
+                    raise ValueError("informe um objetivo ou --resume ID")
+                if not 1 <= args.max_attempts <= 5:
+                    raise ValueError("max-attempts deve estar entre 1 e 5")
+                planner = AutoPlanner()
+                if args.provider == "llm":
+                    from .providers import LLMPlanner, OpenAICompatible
+
+                    planner = AutoPlanner(llm=LLMPlanner(OpenAICompatible.from_env()))
+                agent = Agent(
+                    engine,
+                    planner=planner,
+                    world=World(mem),
+                    max_attempts=args.max_attempts,
+                    emit=emit,
+                )
+                result = agent.achieve(args.goal, resume=args.resume)
+                print(encode(result))
+                return 0 if result["status"] == "complete" else 1
             if args.mode == "report":
                 print(encode(summary(mem, args.run_id)))
+                return 0
+            if args.mode == "derive" and args.file is None:
+                obj = derive(engine, args.run_id, None, args.name, args.allow_writes)
+                target = DATA / ("proposal-" + args.run_id + ".json")
+                with target.open("x", encoding="utf8") as f:
+                    json.dump(obj, f, ensure_ascii=False, indent=2)
+                print(target)
                 return 0
             path = bundled()[args.file[1:]] if args.file.startswith("@") else Path(args.file)
             obj = load(path)
@@ -130,7 +208,7 @@ def dispatch(args):
                 print(encode(result))
                 return 0 if result["status"] == "candidate" else 2
             if args.mode == "derive":
-                obj = derive(engine, args.run_id, obj, args.name)
+                obj = derive(engine, args.run_id, obj, args.name, args.allow_writes)
                 target = DATA / ("proposal-" + args.run_id + ".json")
                 with target.open("x", encoding="utf8") as f:
                     json.dump(obj, f, ensure_ascii=False, indent=2)

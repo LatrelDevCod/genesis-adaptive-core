@@ -9,7 +9,6 @@ import threading
 from contextlib import ExitStack
 from pathlib import Path
 
-from .connect import connect
 from .engine import Tool
 from .perception import Cache, Observation, select
 from .records import summarize
@@ -36,6 +35,43 @@ if __name__ == "__main__":
     unittest.main()
 """
 PROJECT = {"tempo.py": SOURCE, "test_tempo.py": "from tempo import format_time\n" + TEST}
+
+OFICINA_BUG = '''def media(values):
+    """Return the arithmetic mean; reject an empty series."""
+    if not values:
+        raise ValueError("values")
+    return sum(values)
+'''
+OFICINA_FIX = OFICINA_BUG.replace(
+    "    return sum(values)\n", "    return sum(values) / len(values)\n"
+)
+OFICINA_TEST = """import unittest
+
+from media import media
+
+class TestMedia(unittest.TestCase):
+    def test_pair(self):
+        self.assertEqual(media([2, 4]), 3)
+    def test_single(self):
+        self.assertEqual(media([10]), 10)
+    def test_empty(self):
+        with self.assertRaises(ValueError):
+            media([])
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+OFICINA = {
+    "buggy": {"media.py": OFICINA_BUG, "test_media.py": OFICINA_TEST},
+    "fixed": {"media.py": OFICINA_FIX, "test_media.py": OFICINA_TEST},
+}
+
+
+def connect(domain):
+    """Resolve optional integrations only when a mission actually uses them."""
+    from .connect import connect as open_session
+
+    return open_session(domain)
 
 
 class Lab:
@@ -189,7 +225,7 @@ class Adapters:
         )
 
     def studios(self):
-        from bridge import pick_studios
+        from .legacy.bridge import pick_studios
 
         c = self.client("roblox")
         data = pick_studios(c.call("list_roblox_studios", {}, 10))
@@ -269,6 +305,117 @@ class Adapters:
             ),
         )
 
+    def oficina(self):
+        path = self.root / "oficina"
+        if path.is_symlink() or path.resolve() != path:
+            raise PermissionError("unexpected link")
+        return path
+
+    def oficina_state(self):
+        path = self.root / "oficina"
+        if not path.exists():
+            if path.is_symlink():
+                raise PermissionError("unexpected link")
+            return "absent"
+        if path.is_symlink() or path.resolve() != path or not path.is_dir():
+            raise PermissionError("unexpected link")
+        names = set(OFICINA["buggy"])
+        present = {p.name for p in path.iterdir()}
+        if not present:
+            return "absent"
+        if present != names:
+            return "changed"
+        for state in ("buggy", "fixed"):
+            if all(
+                (path / n).resolve() == path / n
+                and (path / n).is_file()
+                and (path / n).read_bytes() == OFICINA[state][n].encode()
+                for n in names
+            ):
+                return state
+        return "changed"
+
+    def oficina_inspect(self):
+        state = self.oficina_state()
+        return Observation(
+            "filesystem", dict(project="oficina", state=state, matches=state in ("buggy", "fixed"))
+        )
+
+    def oficina_seed(self):
+        state = self.oficina_state()
+        if state != "absent":
+            raise FileExistsError("oficina já existe: " + state)
+        path = self.oficina()
+        made = []
+        path.mkdir(exist_ok=True)
+        try:
+            for name, content in OFICINA["buggy"].items():
+                file = path / name
+                if file.is_symlink() or file.resolve() != file:
+                    raise PermissionError("link")
+                if file.exists():
+                    raise FileExistsError(name)
+                with file.open("xb") as f:
+                    f.write(content.encode())
+                made.append(name)
+        except Exception:
+            self.oficina_seed_undo(made)
+            raise
+        return made
+
+    def oficina_seed_undo(self, made):
+        path = self.oficina()
+        for name in made:
+            file = path / name
+            if (
+                name not in OFICINA["buggy"]
+                or file.resolve() != file
+                or not file.is_file()
+                or file.read_bytes() != OFICINA["buggy"][name].encode()
+            ):
+                raise PermissionError("edited file preserved")
+            file.unlink()
+        try:
+            path.rmdir()
+        except OSError:
+            pass
+
+    def oficina_test(self):
+        state = self.oficina_state()
+        if state not in ("buggy", "fixed"):
+            raise PermissionError("oficina ausente ou alterada: " + state)
+        source = OFICINA[state]["media.py"]
+        test = OFICINA_TEST.replace("from media import media\n", "")
+        done = subprocess.run(
+            [sys.executable, "-I", "-S", "-"],
+            input=source + "\n" + test,
+            text=True,
+            capture_output=True,
+            timeout=6,
+        )
+        return Observation(
+            "python.unittest",
+            dict(
+                project="oficina",
+                state=state,
+                passed=done.returncode == 0 and "Ran 3 tests" in done.stderr,
+                summary=done.stderr.strip()[-180:],
+            ),
+        )
+
+    def oficina_fix(self):
+        if self.oficina_state() != "buggy":
+            raise FileExistsError("oficina não está no estado com falha")
+        with (self.oficina() / "media.py").open("wb") as f:
+            f.write(OFICINA["fixed"]["media.py"].encode())
+        return ["media.py"]
+
+    def oficina_fix_undo(self, receipt, **_):
+        if receipt != ["media.py"] or self.oficina_state() != "fixed":
+            raise PermissionError("edited file preserved")
+        with (self.oficina() / "media.py").open("wb") as f:
+            f.write(OFICINA["buggy"]["media.py"].encode())
+
     def lab_learning(self):
         from .aprender import run_demo
 
@@ -314,6 +461,24 @@ class Adapters:
             "project.build": Tool({}, self.build, True, self.inspect, self.rollback),
             "project.inspect": Tool({}, self.inspect),
             "project.test": Tool({}, self.test),
+            "oficina.seed": Tool(
+                {},
+                self.oficina_seed,
+                True,
+                self.oficina_inspect,
+                self.oficina_seed_undo,
+                matches=lambda r, f: f.get("state") == "buggy" and f.get("matches") is True,
+            ),
+            "oficina.inspect": Tool({}, self.oficina_inspect),
+            "oficina.test": Tool({}, self.oficina_test),
+            "oficina.fix": Tool(
+                {},
+                self.oficina_fix,
+                True,
+                self.oficina_test,
+                self.oficina_fix_undo,
+                matches=lambda r, f: f.get("state") == "fixed" and f.get("passed") is True,
+            ),
             "math.sum": Tool(
                 {"a": int, "b": int}, lambda a, b: Observation("python", {"total": a + b})
             ),
