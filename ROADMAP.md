@@ -52,3 +52,23 @@
 - Corrida real de 2 voltas e recuperação do salto da 8ª pipa no laboratório MORRO não reexecutadas.
 - Retomada multi-escrita validada ao vivo apenas no escopo `oficina`; a janela Tk efêmera da bancada não retoma entre processos (recusa por divergência, por design).
 - Validação de MORRO 0.31.1 (Detain/soltura 45 s, Upgrade via prompt E, Pool Leave 2 jogadores, scratch, UI Civil sem Rádio, dica 53) continua pausada e fora deste repositório.
+
+## Critérios propostos para novas automações
+
+Queremos que estudantes e desenvolvedores independentes consigam avaliar cada automação em um computador comum. Para comparar versões, use dados sintéticos em uma pasta temporária e registre o sistema operacional, a versão do Python e o resultado observado.
+
+| Cenário | Como testar | O que verificar |
+| --- | --- | --- |
+| Acesso offline | Execute a mesma tarefa em português e inglês, sem rede, chaves de API ou servidor MCP. | Compare o resultado verificado nas duas execuções. Registre o tempo e o pico de memória para acompanhar o custo em máquinas modestas. |
+| Permissão de escrita | Negue a primeira alteração de arquivo, inclusive ao testar um plano sugerido por um provedor opcional. | O objetivo termina em `denied`. Compare os arquivos antes e depois e confirme que nenhuma nova tentativa alterou o destino. |
+| Recuperação | Pause após uma escrita verificada. Edite o arquivo manualmente e tente retomar em outro processo. | A retomada detecta a divergência, mantém o objetivo pausado e preserva a edição. Repita sem editar e confirme que a escrita anterior ocorre uma única vez. |
+
+## Proposed acceptance checks for new automations
+
+Students and independent developers should be able to evaluate each automation on an ordinary computer. To compare releases, use synthetic data in a temporary directory and record the operating system, Python version and observed outcome.
+
+| Scenario | How to test | What to verify |
+| --- | --- | --- |
+| Offline access | Run the same task in Portuguese and English with no network, API keys or MCP server. | Compare verified outcomes across both runs. Record elapsed time and peak memory to track the cost on modest hardware. |
+| Write permission | Deny the first file change, including when testing a plan from an optional provider. | The goal ends in `denied`. Compare files before and after and confirm that no retry changed the target. |
+| Recovery | Pause after a verified write. Edit the file by hand and resume in a new process. | Resume detects the mismatch, keeps the goal paused and preserves the edit. Repeat without editing and confirm that the original write happens only once. |
