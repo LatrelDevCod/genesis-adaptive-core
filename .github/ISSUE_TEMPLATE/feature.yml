@@ -1,0 +1,16 @@
+name: Feature / Funcionalidade
+description: Suggest a change / Propor uma melhoria
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What task is hard today? / Qual tarefa é difícil hoje?
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: How can we verify it safely? / Como testar com segurança?
+      description: Include required permissions and example data. Use exemplos fictícios.
+    validations:
+      required: true

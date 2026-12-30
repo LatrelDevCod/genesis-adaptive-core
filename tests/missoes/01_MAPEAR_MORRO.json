@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "MAPEAR_MORRO_001",
+  "target": {"place_id": 12345},
+  "steps": [
+    {"op":"tree","path":"Workspace.MorroRP_World.City","depth":3,"limit":100},
+    {"op":"tree","path":"ServerScriptService.MorroRP.Services","depth":2,"limit":70},
+    {"op":"tree","path":"ServerScriptService.MorroRP.Tests","depth":2,"limit":30},
+    {"op":"tree","path":"StarterPlayer.StarterPlayerScripts.MorroRP","depth":2,"limit":30},
+    {"op":"tree","path":"ReplicatedStorage","depth":3,"limit":100},
+    {"op":"read","path":"game.ServerScriptService.MorroRP.Bootstrap"},
+    {"op":"read","path":"game.ServerScriptService.MorroRP.ServiceRegistry"},
+    {"op":"console"},
+    {"op":"capture"}
+  ]
+}

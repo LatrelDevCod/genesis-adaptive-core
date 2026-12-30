@@ -1,0 +1,27 @@
+{
+  "schema": 2,
+  "id": "bonus",
+  "steps": [
+    {
+      "id": "base",
+      "tool": "math.sum",
+      "args": {
+        "a": 16,
+        "b": 16
+      }
+    },
+    {
+      "id": "addTwice",
+      "skill": "somarBonus",
+      "repeat": 2
+    },
+    {
+      "id": "check",
+      "assert": [
+        "$last.total",
+        "eq",
+        42
+      ]
+    }
+  ]
+}

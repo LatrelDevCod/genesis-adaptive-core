@@ -1,0 +1,15 @@
+{
+  "schema": 2,
+  "id": "desk",
+  "steps": [
+    {
+      "id": "observe",
+      "tool": "desktop.observe",
+      "after": [
+        "$last.available",
+        "eq",
+        true
+      ]
+    }
+  ]
+}

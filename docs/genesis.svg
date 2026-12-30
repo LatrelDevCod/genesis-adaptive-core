@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="240" viewBox="0 0 1200 240" role="img" aria-labelledby="title">
+  <title id="title">GENESIS · Adaptive Core</title>
+  <defs>
+    <linearGradient id="sky" x1="0" x2="1" y1="1" y2="0">
+      <stop stop-color="#08101c"/><stop offset=".7" stop-color="#11263a"/><stop offset="1" stop-color="#173650"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <circle cx="20" cy="20" r="1.5" fill="#86c5da" opacity=".28"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="240" rx="20" fill="url(#sky)"/>
+  <path d="M654 0H1180Q1200 0 1200 20V220Q1200 240 1180 240H654Z" fill="url(#grid)"/>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M163 77L119 51 59 86V154L119 189 178 155V120H119" stroke="#53e5c3" stroke-width="14"/>
+    <path d="M119 85L89 103V137L119 155 143 141" stroke="#87b9fa" stroke-width="8"/>
+    <g stroke="#456e89" stroke-width="2">
+      <path d="M700 180H780V60H900L980 140H1100V60H1180"/>
+      <path d="M740 100H820V20H1020L1060 60H1140V180H1180"/>
+      <path d="M780 180L820 220H940V140L1020 60H1100"/>
+      <path d="M900 60H980V180H1060L1100 220"/>
+    </g>
+    <path d="M700 180H780L860 100H940L1020 180H1100V100H1140" stroke="#53e5c3" stroke-width="5"/>
+    <g fill="#102739" stroke="#53e5c3" stroke-width="4">
+      <circle cx="700" cy="180" r="7"/><circle cx="780" cy="180" r="7"/><circle cx="860" cy="100" r="7"/>
+      <circle cx="940" cy="100" r="7"/><circle cx="1020" cy="180" r="7"/><circle cx="1100" cy="180" r="7"/>
+    </g>
+    <circle cx="1140" cy="100" r="20" stroke="#53e5c3" stroke-width="2" fill="#122f41"/>
+    <path d="M1132 100L1138 106 1149 94" stroke="#53e5c3" stroke-width="4"/>
+  </g>
+  <text x="229" y="128" font-family="Segoe UI,Arial,sans-serif" font-size="76" font-weight="700" letter-spacing="9" fill="#eef7ff">GENESIS</text>
+  <text x="234" y="171" font-family="Consolas,monospace" font-size="21" letter-spacing="6" fill="#86e3d0">ADAPTIVE CORE</text>
+</svg>

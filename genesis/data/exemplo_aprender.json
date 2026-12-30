@@ -1,0 +1,24 @@
+{
+  "examples": [
+    [
+      " A  B C ",
+      "a-b-c"
+    ],
+    [
+      "Sol   5",
+      "sol-5"
+    ],
+    [
+      " Mirante Azul",
+      "mirante-azul"
+    ],
+    [
+      " Rio_2  BR ",
+      "rio_2-br"
+    ]
+  ],
+  "inputs": [
+    "  Vila  Nova  17 ",
+    "CÉU   Azul"
+  ]
+}

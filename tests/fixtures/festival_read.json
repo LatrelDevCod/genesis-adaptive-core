@@ -1,0 +1,9 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "    1\u2192local Players = 1\r\n    2\u2192return Players"
+    }
+  ],
+  "isError": false
+}

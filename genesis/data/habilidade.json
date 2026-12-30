@@ -1,0 +1,13 @@
+{
+  "name": "somarBonus",
+  "steps": [
+    {
+      "id": "add",
+      "tool": "math.sum",
+      "args": {
+        "a": "$last.total",
+        "b": 5
+      }
+    }
+  ]
+}

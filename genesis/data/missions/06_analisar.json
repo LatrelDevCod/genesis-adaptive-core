@@ -1,0 +1,46 @@
+{
+  "schema": 2,
+  "id": "analisar",
+  "steps": [
+    {
+      "id": "recompensas",
+      "tool": "records.stats",
+      "args": {
+        "source": "studio",
+        "table": "log",
+        "field": "cash",
+        "where": "",
+        "equals": ""
+      },
+      "after": [
+        "$last.delta",
+        "eq",
+        450
+      ]
+    },
+    {
+      "id": "saltos",
+      "tool": "records.stats",
+      "args": {
+        "source": "studio",
+        "table": "log",
+        "field": "decision.lead",
+        "where": "decision.kind",
+        "equals": "jump"
+      },
+      "after": [
+        "$last.count",
+        "eq",
+        6
+      ]
+    },
+    {
+      "id": "variacao",
+      "assert": [
+        "$last.maximum",
+        "gt",
+        "$last.minimum"
+      ]
+    }
+  ]
+}

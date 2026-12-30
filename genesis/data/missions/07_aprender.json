@@ -1,0 +1,36 @@
+{
+  "schema": 2,
+  "id": "aprender",
+  "steps": [
+    {
+      "id": "descobrir",
+      "tool": "learn.transform",
+      "args": {
+        "examples": "[[\"ab-321\",\"123\"],[\"s52x1\",\"125\"],[\"9/7/2\",\"279\"]]",
+        "item": "\"A0B812\""
+      },
+      "after": [
+        "$last.output",
+        "eq",
+        "2180"
+      ]
+    },
+    {
+      "id": "treinar",
+      "tool": "learn.lab",
+      "after": [
+        "$last.after",
+        "eq",
+        3
+      ]
+    },
+    {
+      "id": "validar",
+      "assert": [
+        "$last.examples_correct",
+        "eq",
+        9
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "schema": 2,
+  "id": "software",
+  "steps": [
+    {
+      "id": "read",
+      "tool": "project.inspect"
+    },
+    {
+      "id": "choose",
+      "branch": [
+        "$results.read.matches",
+        "eq",
+        true
+      ],
+      "then": [
+        {
+          "id": "exists",
+          "assert": [
+            "$last.matches",
+            "eq",
+            true
+          ]
+        }
+      ],
+      "else": [
+        {
+          "id": "create",
+          "tool": "project.build",
+          "after": [
+            "$last.matches",
+            "eq",
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "id": "suite",
+      "tool": "project.test",
+      "needs": [
+        "choose"
+      ],
+      "after": [
+        "$last.passed",
+        "eq",
+        true
+      ]
+    }
+  ]
+}

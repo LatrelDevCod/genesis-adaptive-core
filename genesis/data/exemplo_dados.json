@@ -1,0 +1,22 @@
+{
+  "schema": 2,
+  "id": "tempos",
+  "steps": [
+    {
+      "id": "solo",
+      "tool": "records.stats",
+      "args": {
+        "source": "tempos",
+        "table": "",
+        "where": "modo",
+        "equals": "solo",
+        "field": "ms"
+      },
+      "after": [
+        "$last.mean",
+        "eq",
+        102
+      ]
+    }
+  ]
+}

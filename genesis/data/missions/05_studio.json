@@ -1,0 +1,16 @@
+{
+  "schema": 2,
+  "id": "studio",
+  "steps": [
+    {
+      "id": "catalog",
+      "tool": "studio.discover",
+      "timeout": 45,
+      "after": [
+        "$last.local_count",
+        "gt",
+        0
+      ]
+    }
+  ]
+}

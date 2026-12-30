@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "TEST_LINE",
+  "target": {
+    "local_copy": true
+  },
+  "steps": [
+    {
+      "op": "replace_line",
+      "path": "game.ServerScriptService.Example",
+      "sha256": "566b0d0832ec4576e14d78743bd62fd1a435ac0f15afebd286b4c3e7261b8300",
+      "old": "local Players = 1",
+      "new": "local Players = 2"
+    }
+  ]
+}

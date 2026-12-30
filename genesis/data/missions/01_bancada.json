@@ -1,0 +1,94 @@
+{
+  "schema": 2,
+  "id": "bancada",
+  "vars": {
+    "button": {
+      "type": "str",
+      "value": "Adicionar"
+    },
+    "limit": {
+      "type": "int",
+      "value": 2
+    }
+  },
+  "skills": {
+    "add": [
+      {
+        "id": "press",
+        "tool": "lab.press",
+        "args": {
+          "name": "$vars.button"
+        },
+        "before": [
+          "$last.count",
+          "lt",
+          "$vars.limit"
+        ],
+        "after": [
+          "$last.count",
+          "gt",
+          "$index"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "window",
+      "tool": "lab.read",
+      "after": [
+        "$last.count",
+        "eq",
+        0
+      ]
+    },
+    {
+      "id": "desktop",
+      "tool": "desktop.observe",
+      "needs": [
+        "window"
+      ],
+      "after": [
+        "$last.available",
+        "eq",
+        true
+      ]
+    },
+    {
+      "id": "ready",
+      "wait": "lab.read",
+      "until": [
+        "$last.app",
+        "eq",
+        "GENESIS LAB"
+      ],
+      "attempts": 3
+    },
+    {
+      "id": "pair",
+      "repeat": 2,
+      "skill": "add",
+      "needs": [
+        "ready",
+        "desktop"
+      ]
+    },
+    {
+      "id": "check",
+      "tool": "lab.read",
+      "after": [
+        "$last.count",
+        "eq",
+        "$vars.limit"
+      ]
+    },
+    {
+      "id": "confirmed",
+      "assert": [
+        "$results.check.count",
+        "eq",
+        2
+      ]
+    }
+  ]
+}

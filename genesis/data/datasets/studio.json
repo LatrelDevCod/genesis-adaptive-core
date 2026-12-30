@@ -1,0 +1,178 @@
+{
+  "synthetic": true,
+  "returnedEdit": true,
+  "log": [
+    {
+      "cash": 500,
+      "decision": {
+        "kind": "start"
+      }
+    },
+    {
+      "cash": 500,
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "decision": {
+        "kind": "jump",
+        "key": "D",
+        "window": [
+          0,
+          3
+        ],
+        "lead": 83
+      }
+    },
+    {
+      "cash": 500,
+      "x": 7,
+      "y": 1,
+      "z": 0,
+      "progress": 9,
+      "decision": {
+        "kind": "walk"
+      }
+    },
+    {
+      "cash": 500,
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "decision": {
+        "kind": "jump",
+        "key": "D",
+        "window": [
+          0,
+          3
+        ],
+        "lead": 87
+      }
+    },
+    {
+      "cash": 500,
+      "x": 7,
+      "y": 1,
+      "z": 0,
+      "progress": 9,
+      "decision": {
+        "kind": "walk"
+      }
+    },
+    {
+      "cash": 500,
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "decision": {
+        "kind": "jump",
+        "key": "D",
+        "window": [
+          0,
+          3
+        ],
+        "lead": 132
+      }
+    },
+    {
+      "cash": 500,
+      "x": 7,
+      "y": 1,
+      "z": 0,
+      "progress": 9,
+      "decision": {
+        "kind": "walk"
+      }
+    },
+    {
+      "cash": 850,
+      "progress": 0,
+      "visible": true,
+      "decision": {
+        "kind": "repeat"
+      }
+    },
+    {
+      "cash": 850,
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "decision": {
+        "kind": "jump",
+        "key": "D",
+        "window": [
+          0,
+          3
+        ],
+        "lead": 83
+      }
+    },
+    {
+      "cash": 850,
+      "x": 7,
+      "y": 1,
+      "z": 0,
+      "progress": 9,
+      "decision": {
+        "kind": "walk"
+      }
+    },
+    {
+      "cash": 850,
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "decision": {
+        "kind": "jump",
+        "key": "D",
+        "window": [
+          0,
+          3
+        ],
+        "lead": 105
+      }
+    },
+    {
+      "cash": 850,
+      "x": 7,
+      "y": 1,
+      "z": 0,
+      "progress": 9,
+      "decision": {
+        "kind": "walk"
+      }
+    },
+    {
+      "cash": 850,
+      "x": 0,
+      "y": 1,
+      "z": 0,
+      "decision": {
+        "kind": "jump",
+        "key": "D",
+        "window": [
+          0,
+          3
+        ],
+        "lead": 114
+      }
+    },
+    {
+      "cash": 850,
+      "x": 7,
+      "y": 1,
+      "z": 0,
+      "progress": 9,
+      "decision": {
+        "kind": "walk"
+      }
+    },
+    {
+      "cash": 950,
+      "progress": 0,
+      "visible": true,
+      "decision": {
+        "kind": "done"
+      }
+    }
+  ]
+}

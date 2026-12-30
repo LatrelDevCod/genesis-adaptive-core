@@ -1,0 +1,26 @@
+name: Bug report / Relatar falha
+description: Reproducible problems only. Não envie dados privados.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "For sensitive reports, follow SECURITY.md. Para falhas de segurança, siga SECURITY.md."
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Python, GENESIS / Sistema e versões
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Minimal reproduction / Passos mínimos
+      description: Use synthetic data. Remova nomes, caminhos e credenciais.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior / Resultado esperado e observado
+    validations:
+      required: true

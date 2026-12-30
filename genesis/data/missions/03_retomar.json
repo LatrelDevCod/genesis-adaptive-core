@@ -1,0 +1,44 @@
+{
+  "schema": 2,
+  "id": "retomar",
+  "vars": {
+    "extra": {
+      "type": "int",
+      "value": 7
+    }
+  },
+  "steps": [
+    {
+      "id": "first",
+      "tool": "math.sum",
+      "args": {
+        "a": 10,
+        "b": "$vars.extra"
+      },
+      "after": [
+        "$last.total",
+        "eq",
+        17
+      ]
+    },
+    {
+      "id": "second",
+      "needs": [
+        "first"
+      ],
+      "tool": "math.sum",
+      "args": {
+        "a": "$results.first.total",
+        "b": 25
+      }
+    },
+    {
+      "id": "valid",
+      "assert": [
+        "$last.total",
+        "eq",
+        42
+      ]
+    }
+  ]
+}
