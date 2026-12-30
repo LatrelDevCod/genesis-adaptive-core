@@ -300,6 +300,8 @@ class Adapters:
         return Observation(
             "python.unittest",
             dict(
+                project="cronometro",
+                matches=True,
                 passed=done.returncode == 0 and "Ran 3 tests" in done.stderr,
                 summary=done.stderr.strip()[-180:],
             ),

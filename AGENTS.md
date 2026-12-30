@@ -16,11 +16,12 @@ Este arquivo vale para todo o repositório `genesis-open-source`, a cópia canô
 3. **Falha não vira repetição cega.** O supervisor não repete o mesmo plano que falhou, exceto uma tentativa extra para falha transitória de `communication`. Negação de permissão encerra com `denied`; `paused` e `uncertain` não são retomados automaticamente.
 4. **Retomada revalida.** Checkpoints só são aceitos com a mesma assinatura de plano, mesmo estado salvo e efeitos anteriores reconferidos. Na retomada, o motor reobserva a escrita mais recente de cada escopo declarado (`Tool.scope`); escritas sem escopo continuam estritas por chamada e escopos independentes são sempre conferidos. Divergência vira `VerificationError` antes de qualquer efeito, mantém o objetivo `paused` e não toca nos arquivos. Nunca contornar `claim`/`resume` do motor.
 5. **Provedor não tem confiança especial.** Saída de LLM ou de arquivo JSON passa por `compile_plan` antes de qualquer efeito; nunca executar comando, URL, caminho ou nome de ferramenta inventado. Não automatizar a interface do ChatGPT nem extrair respostas dela.
-6. **Ambiente verificado.** O modelo `world` só recebe observações verificadas de execuções ou consultas de leitura; `world --refresh` nunca chama ferramenta de escrita. Observação não verificada não vira fato confiável.
+6. **Ambiente verificado.** O modelo `world` só recebe observações verificadas de execuções ou consultas de leitura; `world --refresh` e o refresh pré-decisão do `Agent` nunca chamam ferramenta de escrita. Observação não verificada não vira fato confiável. Fatos vencidos não chegam ao planejador (`World.context` filtra `fresh`); fonte declarada em `rationale["world"]` e ausente/vencida é atualizada antes de decidir e cada fonte é tentada no máximo uma vez por tentativa.
 7. **Arquivos do usuário preservados.** Ferramentas de escrita comparam conteúdo com modelos fixos, recusam sobrescrever divergências e tentam rollback apenas com recibos válidos.
 8. **Sem dados privados no repositório.** Não indexar credenciais, tokens, caminhos pessoais absolutos, bancos locais, capturas privadas, artefatos de build ou logs. Use dados sintéticos e `GENESIS_HOME` temporário nos testes.
 9. **Sem publicação sem autorização.** Commits locais são permitidos para manter recuperabilidade; `git push`, publicação de pacote, doação de Robux ou envio externo só com pedido específico do usuário.
 10. **Escopo de escrita é contrato.** Só declare `Tool.scope` compartilhado quando `verify` + `matches` da última escrita cobrirem todo o recurso compartilhado (como `oficina.seed`/`oficina.fix` → `oficina`). Ferramentas sem escopo usam identidade `nome + args` e nunca perdem a checagem estrita. Alterar `scope` muda a assinatura do catálogo e invalida checkpoints antigos daquela ferramenta.
+11. **Planejamento sensível ao ambiente é contrato.** Operador que decide pelo ambiente declara a fonte com `Builder.world(...)`, consulta apenas `world_fact` (fato fresco) e mantém o caminho legado seguro quando não há fato ou ele está vencido. `oficina` com fato fresco `buggy`/`fixed`/`changed` (ou após falha `oficina.*`) inspeciona antes; `fixed` nunca exige nova escrita e nunca sobrescreve conteúdo alterado. `software` com `project.matches == true` roda só `project.test`. Tentativa falha invalida as fontes tocadas (`Agent._invalidate_world` → `World.invalidate`), nunca o contrário.
 
 ## Contratos e testes que precisam continuar válidos
 
@@ -28,12 +29,12 @@ Este arquivo vale para todo o repositório `genesis-open-source`, a cópia canô
 - `tests/test_core.py` depende de `Adapters.build/project/inspect/test/rollback`, `Engine.run_goal`, `compile_plan` e das regras de checkpoint. Não mudar assinaturas ou semântica sem atualizar testes e documentação.
 - `derive` continua somente leitura por padrão (`test_no_derive_writes` espera `ValueError`); escrita exige `allow_writes=True`/`--allow-writes`, origem linear com passo de escrita único e pós-condição, e revisão humana antes do uso.
 - Falhas de planejamento em `Agent` são registradas como tentativa `invalid_plan` e o mesmo erro não é repetido indefinidamente.
-- A suíte inteira precisa passar: `python -m unittest discover -v` (253 testes na 0.4.1; 28 em `tests/test_operational.py`).
+- A suíte inteira precisa passar: `python -m unittest discover -v` (262 testes na 0.5.0; 37 em `tests/test_operational.py`).
 
 ## Fluxo de trabalho
 
 1. Ler [GENESIS_HANDOFF.md](GENESIS_HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md) e `git status`; não descartar alterações existentes.
-2. Fazer mudanças cumulativas sobre a versão atual (0.4.1 preserva 0.4.0, 0.3.0 e anteriores). Registrar a versão em `genesis/__init__.py`, `pyproject.toml` e `genesis/console.py` (a central lê `VERSION`).
+2. Fazer mudanças cumulativas sobre a versão atual (0.5.0 preserva 0.4.1, 0.4.0, 0.3.0 e anteriores). Registrar a versão em `genesis/__init__.py`, `pyproject.toml` e `genesis/console.py` (a central lê `VERSION`).
 3. Escrever testes automatizados junto com o código (`tests/test_operational.py` para o núcleo operacional).
 4. Executar testes, `python -m tools.audit` (com arquivos novos adicionados ao índice Git) e, quando a etapa tocar integrações reais, validação ao vivo com `GENESIS_HOME` isolado.
 5. Atualizar obrigatoriamente: [GENESIS_HANDOFF.md](GENESIS_HANDOFF.md), `CHANGELOG.md`, `README.md`, `README.pt-BR.md`, [docs/GUIDE.md](docs/GUIDE.md), [docs/pt-BR/GUIA.md](docs/pt-BR/GUIA.md), [ARCHITECTURE.md](ARCHITECTURE.md), [TESTES.md](TESTES.md) e [ROADMAP.md](ROADMAP.md) quando a etapa mudar comportamento, testes ou prioridades.
@@ -66,7 +67,7 @@ Para isolar dados: `$env:GENESIS_HOME = "$env:TEMP\genesis-trial"` no PowerShell
 | [genesis/adapters.py](genesis/adapters.py) | Ferramentas permitidas, sandbox `oficina`, projeto cronômetro e adaptadores opcionais. |
 | [genesis/memory.py](genesis/memory.py) | SQLite: execuções, eventos, estratégias, habilidades, mundo, objetivos e missões. |
 | [genesis/cli.py](genesis/cli.py) | Comandos `goal`, `goals`, `world`, `derive` e missões. |
-| [tests/test_operational.py](tests/test_operational.py) | Contratos do núcleo operacional 0.4.x, incluindo retomada por escopo de escrita. |
+| [tests/test_operational.py](tests/test_operational.py) | Contratos do núcleo operacional 0.5.x, incluindo retomada por escopo de escrita e planejamento sensível ao ambiente. |
 
 ## Estilo
 

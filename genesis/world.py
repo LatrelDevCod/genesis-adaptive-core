@@ -61,6 +61,26 @@ class World:
         snap = self.snapshot(now)
         return [s for s in sources if s not in snap or snap[s]["status"] != "fresh"]
 
+    def context(self, now=None):
+        """Summary plus facts of fresh sources only; stale facts never reach a decision."""
+        now = self.clock() if now is None else now
+        snap = self.snapshot(now)
+        return {
+            "sources": {
+                k: {"status": v["status"], "age_s": v["age_s"], "confidence": v["confidence"]}
+                for k, v in snap.items()
+            },
+            "fresh": sorted(k for k, v in snap.items() if v["status"] == "fresh"),
+            "stale": sorted(k for k, v in snap.items() if v["status"] == "stale"),
+            "facts": {k: v["facts"] for k, v in sorted(snap.items()) if v["status"] == "fresh"},
+        }
+
+    def invalidate(self, sources):
+        """Forget observations whose source may have changed after a failed attempt."""
+        removed = [s for s in sources if s in self.mem.world_all()]
+        self.mem.world_del(removed)
+        return removed
+
     def refresh(self, tools, sources=None):
         """Run read-only probes already present in the catalog. One failure never hides others."""
         report = {}

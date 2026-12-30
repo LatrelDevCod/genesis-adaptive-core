@@ -2,6 +2,14 @@
 
 [Início](README.pt-BR.md) · [Guia](docs/pt-BR/GUIA.md) · [Arquitetura](ARCHITECTURE.md) · [Testes](TESTES.md) · [Handoff](GENESIS_HANDOFF.md)
 
+## 0.5.0 · Entregue (base cumulativa sobre 0.4.1)
+
+- **Planejamento sensível ao ambiente:** `World.context` fornece ao planejador apenas fatos de fontes frescas; `World.invalidate` e `Memory.world_del` removem fatos vencidos/duvidosos; `Agent` atualiza fontes declaradas em `rationale["world"]` que estejam ausentes ou vencidas com `World.refresh` (somente leitura), registra o evento de objetivo `world_refresh` e replaneja com os fatos frescos (uma tentativa por fonte e por tentativa, limite 8).
+- **Operadores usam o mundo:** `oficina` declara `oficina` — fato fresco `fixed`/`buggy`/`changed` vai direto para a árvore de inspeção (fixed é retestado sem escritas nem autorizações; changed é recusado sem sobrescrever); `absent` mantém o plano normal de seed. `software` declara `project` — fato fresco `matches: true` roda apenas `project.test` (+ assert), sem inspecionar/construir; adulteração depois do fato fresco faz o teste recusar, invalida `project` e o refresh seguinte mostra `matches: false` sem sobrescrever. Eventos `goal/plan` registram `world` e `environment`.
+- **Falha invalida o mundo:** toda tentativa `failed` (run novo ou retomada) apaga as entradas das fontes tocadas pelas ferramentas do run antes de replanejar; execuções `complete`/`paused`/`uncertain` continuam alimentando o mundo só com observações verificadas.
+- **Compatibilidade:** sem `World` ou sem `rationale["world"]`, o comportamento anterior é preservado. `Adapters.test()` inclui `project: "cronometro"` e `matches: True` nos fatos observados.
+- 9 testes automatizados novos (262 no total; 37 em `tests/test_operational.py`) e validação real no Windows com processos separados registrada em [TESTES.md](TESTES.md).
+
 ## 0.4.1 · Entregue (base cumulativa sobre 0.4.0)
 
 - **Retomada robusta com múltiplas escritas:** `Tool.scope` declara escopos de escrita (`oficina` para seed/fix, `lab` para press, `project` para build). Na retomada, o motor reobserva apenas a escrita mais recente de cada escopo e confere pós-condição + `matches`; escritas sem escopo e escopos independentes continuam estritos. Entradas antigas de undo (5 campos) retomam de forma estrita.
@@ -17,11 +25,10 @@
 - Comandos `goal`, `goals`, `world`; `--pause-after`, `--max-attempts`, `--resume`; `derive` para execuções de objetivo e `--allow-writes`.
 - 247 testes automatizados e validação real no Windows registrada em [TESTES.md](TESTES.md); documentação e handoff atualizados.
 
-## Próximas prioridades (0.5.0 e além)
+## Próximas prioridades (0.6.0 e além)
 
 | Prioridade | Item | Critério de conclusão |
 | --- | --- | --- |
-| Alta | **Planejamento sensível ao ambiente** | Operadores que consultem `World.missing`/fatos vencidos e disparem `world.refresh` (ou ferramenta de leitura específica) antes de decidir; testes com TTL e fontes `stale`. |
 | Alta | **Avaliação de provedor real (opcional)** | Harness que compare RulesPlanner e um provedor configurado em casos controlados, com métricas de plano válido/execução verificada; nunca tornar provedor obrigatório. |
 | Média | **Mais operadores componíveis e parametrizados** | Operadores declarativos reutilizáveis (sem funções por pedido), com pré-condições, ramificações e habilidades aprovadas; testes de composição e limites. |
 | Média | **Recuperação adaptativa de salto (laboratório MORRO)** | Em `navigation.py`/`festival.py`: após incerteza de pouso, reobservar e aumentar a margem (sigma maior) em vez de abortar, sem teletransporte, fraude de pontuação ou física falsa; validar em cópia local. |
@@ -37,10 +44,11 @@
 - Tornar Ollama, API paga ou qualquer modelo obrigatório para o núcleo.
 - Dependência do MORRO FREEROAM no núcleo: ele é apenas laboratório de validação.
 
-## Pendências conhecidas ao fechar a 0.4.1
+## Pendências conhecidas ao fechar a 0.5.0
 
 - Publicação no GitHub/pacote não realizada (sem autorização específica; repositório local sem remoto configurado).
-- Provedor real de LLM não exercitado (apenas servidor HTTP local de teste).
+- Provedor real de LLM não exercitado (apenas servidor HTTP local de teste); o protocolo `rationale["world"]` para planejadores customizados foi testado offline, não com um modelo real.
+- Planejamento sensível ao ambiente validado ao vivo para as fontes `oficina` e `project`; `desktop`/`studio` dependem de integrações externas e não foram exercitados nesta etapa (o mecanismo de refresh é o mesmo, coberto por testes unitários).
 - Corrida real de 2 voltas e recuperação do salto da 8ª pipa no laboratório MORRO não reexecutadas.
 - Retomada multi-escrita validada ao vivo apenas no escopo `oficina`; a janela Tk efêmera da bancada não retoma entre processos (recusa por divergência, por design).
 - Validação de MORRO 0.31.1 (Detain/soltura 45 s, Upgrade via prompt E, Pool Leave 2 jogadores, scratch, UI Civil sem Rádio, dica 53) continua pausada e fora deste repositório.

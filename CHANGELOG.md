@@ -1,5 +1,23 @@
 # Changelog · Histórico de versões
 
+## 0.5.0 · Unreleased / Em preparação
+
+### English
+
+- **Environment-aware planning.** Planners may declare the environment sources their decision depends on (`rationale["world"]`). `Agent` checks those sources with `World.missing`; when a source is missing or stale it runs `World.refresh` (read-only probes only), emits a `world_refresh` goal event and asks the planner again with fresh facts. `context["world"]` now carries `facts` for fresh sources only (`World.context`), so stale facts never reach a decision. At most one refresh per source per attempt.
+- **Operators use fresh facts.** `oficina` declares `oficina`: an absent workshop keeps the normal seed plan, while fresh `buggy`/`fixed`/`changed` facts go straight to the inspection tree (fixed is retested with no writes or approvals; buggy is repaired; changed is refused). `software` declares `project`: fresh matching project facts run only the fixed tests, skipping inspect/build. Plan events record `world` and `environment` in their rationale.
+- **Failure invalidates stale knowledge.** A failed attempt deletes the world entries of the sources touched by the run (`World.invalidate`), so the next attempt refreshes the real state before planning. A tampered project is refused without overwriting edits.
+- Added 9 offline tests (262 total): fresh-only world context and invalidation, planner decisions from fresh facts, stale-source refresh before planning, failed refresh fallback, custom planner world protocol, world invalidation after failed attempts, project world reuse and tamper refusal, plus a CLI second run with no approvals. Cross-process live validation on Windows is recorded in [TESTES.md](TESTES.md).
+- Updated version labels to 0.5.0.
+
+### Português
+
+- **Planejamento sensível ao ambiente.** Planejadores podem declarar as fontes de ambiente das quais a decisão depende (`rationale["world"]`). O `Agent` consulta essas fontes com `World.missing`; quando uma fonte está ausente ou vencida, executa `World.refresh` (somente consultas de leitura), emite o evento de objetivo `world_refresh` e pede nova proposta ao planejador com fatos frescos. `context["world"]` agora traz `facts` apenas das fontes frescas (`World.context`), então fatos vencidos nunca chegam a uma decisão. No máximo um refresh por fonte por tentativa.
+- **Operadores usam fatos frescos.** `oficina` declara `oficina`: oficina ausente mantém o plano normal de seed, enquanto fatos frescos `buggy`/`fixed`/`changed` vão direto para a árvore de inspeção (fixed é retestado sem escritas nem autorizações; buggy é corrigido; changed é recusado). `software` declara `project`: fatos frescos de projeto que confere rodam apenas os testes fixos, sem inspecionar/construir. Eventos de plano registram `world` e `environment` na justificativa.
+- **Falha invalida conhecimento vencido.** Uma tentativa falha apaga as entradas do mundo das fontes tocadas pelo run (`World.invalidate`), então a próxima tentativa atualiza o estado real antes de planejar. Projeto adulterado é recusado sem sobrescrever edições.
+- Incluídos 9 testes offline (262 no total): contexto do mundo só com fatos frescos e invalidação, decisões do planejador a partir de fatos frescos, refresh de fonte vencida antes de planejar, fallback quando o refresh falha, protocolo de mundo para planejador customizado, invalidação após tentativas falhas, reuso do mundo de projeto e recusa de adulteração, além de segunda execução pela CLI sem autorizações. A validação real entre processos no Windows está registrada em [TESTES.md](TESTES.md).
+- Rótulos de versão atualizados para 0.5.0.
+
 ## 0.4.1 · Unreleased / Em preparação
 
 ### English

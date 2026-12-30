@@ -67,9 +67,46 @@ class Agent:
         if not self.world:
             return None
         try:
-            return self.world.summary()
+            return self.world.context()
         except Exception:
             return None
+
+    @staticmethod
+    def _world_needs(rationale):
+        """Sources a planner declared it needs fresh before its proposal can be trusted."""
+        needed = rationale.get("world") if isinstance(rationale, dict) else None
+        if not isinstance(needed, (list, tuple)):
+            return []
+        return [s for s in needed if isinstance(s, str) and s.strip()]
+
+    def _world_missing(self, needed):
+        if not self.world or not needed:
+            return []
+        try:
+            return self.world.missing(needed)
+        except Exception:
+            return []
+
+    def _refresh_world(self, sources):
+        try:
+            report = self.world.refresh(self.engine.tools, sources)
+        except Exception as exc:
+            return {"error": type(exc).__name__}
+        return report if isinstance(report, dict) else {}
+
+    def _invalidate_world(self, rid):
+        """A failed attempt may have changed a source after its last observation."""
+        if not self.world or not hasattr(self.world, "invalidate"):
+            return
+        try:
+            rows = self.engine.mem.db.execute(
+                "SELECT DISTINCT tool FROM events WHERE run=? AND tool<>''", (rid,)
+            ).fetchall()
+            sources = sorted({WORLD_SOURCES[t] for (t,) in rows if t in WORLD_SOURCES})
+            if sources:
+                self.world.invalidate(sources)
+        except Exception:
+            pass
 
     def _learn_world(self, rid):
         """Feed the environment model only with independently verified observations."""
@@ -173,6 +210,7 @@ class Agent:
             if result["status"] == "failed":
                 failure = mem.last_failure(result["id"])
                 row["failure"] = failure
+                self._invalidate_world(result["id"])
                 status = self._continue_after_failure(gid, state, failure, len(state["attempts"]))
             else:
                 row.pop("failure", None)
@@ -200,7 +238,23 @@ class Agent:
                 ],
             }
             try:
-                mission, identity, rationale, steps = self._propose(goal_text, context)
+                refreshed = set()
+                while True:
+                    mission, identity, rationale, steps = self._propose(goal_text, context)
+                    needed = self._world_needs(rationale)
+                    missing = [s for s in self._world_missing(needed) if s not in refreshed]
+                    if not missing or len(refreshed) >= 8:
+                        break
+                    # Planning is side-effect free: refresh only the missing/stale sources with
+                    # read-only probes, then let the planner decide again from fresh facts.
+                    refreshed.update(missing)
+                    report = self._refresh_world(missing)
+                    self._event(
+                        gid,
+                        "world_refresh",
+                        detail={"attempt": n, "sources": missing, "report": report},
+                    )
+                    context["world"] = self._snapshot()
             except UnsupportedGoal as exc:
                 self._event(gid, "unplanned", detail={"attempt": n, "error": str(exc)[:200]})
                 status = "unplanned"
@@ -269,6 +323,8 @@ class Agent:
                     "confidence": confidence,
                     "planner": (rationale or {}).get("planner"),
                     "operators": (rationale or {}).get("operators"),
+                    "world": (rationale or {}).get("world"),
+                    "environment": (rationale or {}).get("environment"),
                 },
             )
             mem.goal_save(gid, goal_text, "running", state)
@@ -291,6 +347,8 @@ class Agent:
                 row["failure"] = failure
             if result["status"] in ("complete", "paused", "uncertain"):
                 self._learn_world(result["id"])
+            elif result["status"] == "failed":
+                self._invalidate_world(result["id"])
             state["current"] = {"run": result["id"], "mission": mission}
             if result["status"] == "complete":
                 status = "complete"

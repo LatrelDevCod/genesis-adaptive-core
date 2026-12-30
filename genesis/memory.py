@@ -119,6 +119,10 @@ class Memory:
             source: json.loads(doc) for source, doc in self.db.execute("SELECT source,doc FROM world")
         }
 
+    def world_del(self, sources):
+        with self.db:
+            self.db.executemany("DELETE FROM world WHERE source=?", [(s,) for s in sources])
+
     def goal_save(self, gid, goal, status, state):
         with self.db:
             self.db.execute(

@@ -32,12 +32,17 @@ class Builder:
         self.catalog = catalog
         self.steps, self.skills, self.vars = [], {}, {}
         self.used, self.requirements = set(), set()
+        self.world_sources, self.environment = set(), {}
 
     def need(self, *names):
         missing = [n for n in names if n not in self.catalog]
         if missing:
             raise UnsupportedGoal("ferramenta ausente no catálogo: " + ", ".join(missing))
         self.requirements.update(names)
+
+    def world(self, *sources):
+        """Declare environment sources whose fresh facts this operator consults."""
+        self.world_sources.update(sources)
 
     def var(self, ns, name, typ, value):
         key = f"{ns}_{name}"
@@ -50,6 +55,17 @@ class Builder:
         self.used.add(step["id"])
         self.steps.append(step)
         return step["id"]
+
+
+def world_fact(ctx, source):
+    """Return fresh facts for a source from the planner context, if any."""
+    world = (ctx or {}).get("world")
+    facts = world.get("facts") if isinstance(world, dict) else None
+    if isinstance(facts, dict):
+        value = facts.get(source)
+        if isinstance(value, dict):
+            return value
+    return None
 
 
 def op_sum(b, ns, match, ctx):
@@ -128,9 +144,32 @@ def op_lab(b, ns, match, ctx):
 
 def op_software(b, ns, match, ctx):
     b.need("project.build", "project.inspect", "project.test")
+    b.world("project")
     failed = any(
         str(f.get("tool", "")).startswith("project.") for f in (ctx.get("failures") or [])
     )
+    facts = world_fact(ctx, "project")
+    matches = facts.get("matches") if facts else None
+    if isinstance(matches, bool):
+        b.environment["project"] = "matches" if matches else "differs"
+    if not failed and matches is True:
+        # Fresh verified fact: the sample project matches. Only rerun the fixed tests.
+        suite = f"{ns}_suite"
+        b.add(
+            {
+                "id": suite,
+                "tool": "project.test",
+                "after": ["$last.passed", "eq", True],
+            }
+        )
+        b.add(
+            {
+                "id": f"{ns}_confirmed",
+                "assert": [f"$results.{suite}.passed", "eq", True],
+                "needs": [suite],
+            }
+        )
+        return "software"
     read, choose = f"{ns}_read", f"{ns}_choose"
     exists, suite = f"{ns}_exists", f"{ns}_suite"
     b.add({"id": read, "tool": "project.inspect"})
@@ -183,10 +222,18 @@ def op_software(b, ns, match, ctx):
 
 def op_oficina(b, ns, match, ctx):
     b.need("oficina.seed", "oficina.inspect", "oficina.test", "oficina.fix")
+    b.world("oficina")
     failed = any(
         str(f.get("tool", "")).startswith("oficina.") for f in (ctx.get("failures") or [])
     )
-    if not failed:
+    facts = world_fact(ctx, "oficina")
+    state = facts.get("state") if facts else None
+    if isinstance(state, str):
+        b.environment["oficina"] = state
+    # Fresh facts saying files already exist (buggy/fixed/changed) must not trigger a blind
+    # seed: inspect the live state and adapt. Absent, unknown or stale facts keep the normal
+    # seed plan; any earlier failure always plans from inspection.
+    if not failed and state not in ("buggy", "fixed", "changed"):
         seed, first = f"{ns}_seed", f"{ns}_first"
         repair, retest = f"{ns}_repair", f"{ns}_retest"
         b.add(
@@ -536,6 +583,10 @@ class RulePlanner:
             "confidence": 1.0,
             "requires": sorted(builder.requirements),
         }
+        if builder.world_sources:
+            self.last["world"] = sorted(builder.world_sources)
+        if builder.environment:
+            self.last["environment"] = dict(builder.environment)
         return mission
 
 

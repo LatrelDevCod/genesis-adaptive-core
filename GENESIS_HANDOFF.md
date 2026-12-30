@@ -1,4 +1,85 @@
-# GENESIS_HANDOFF · 0.4.1
+# GENESIS_HANDOFF · 0.5.0
+
+**Data:** 29/12/2026 · **Versão:** `0.5.0` · **Repositório canônico:** `genesis-open-source` (local, branch `main`, sem remoto configurado) · **Publicação:** não realizada (aguardando autorização específica)
+
+Leia também: [README.pt-BR.md](README.pt-BR.md) · [Guia](docs/pt-BR/GUIA.md) · [Arquitetura](ARCHITECTURE.md) · [Testes](TESTES.md) · [ROADMAP.md](ROADMAP.md) · [AGENTS.md](AGENTS.md) · [CHANGELOG.md](CHANGELOG.md)
+
+## Objetivo da etapa
+
+Entregar a primeira prioridade alta do roadmap: **planejamento sensível ao ambiente**. O planejador deve decidir a partir de fatos frescos do `World`; fontes ausentes ou vencidas são atualizadas com sondas de leitura antes da decisão; falhas invalidam o que pode ter mudado; e os operadores `oficina` e `software` deixam de reescrever ou reconstruir o que já está comprovadamente pronto — sem nunca sobrescrever edições do usuário e preservando o comportamento legado quando não há mundo. Base cumulativa: 0.4.1, 0.4.0, 0.3.0 e anteriores preservados.
+
+## O que foi entregue na 0.5.0
+
+### Código alterado
+
+- [genesis/world.py](genesis/world.py): `World.context(now=None)` retorna `{sources, fresh, stale, facts}` com fatos apenas das fontes frescas; `World.invalidate(sources)` apaga entradas via `Memory.world_del` e devolve as fontes removidas.
+- [genesis/memory.py](genesis/memory.py): `Memory.world_del(sources)` remove linhas da tabela `world`.
+- [genesis/agent.py](genesis/agent.py): `_snapshot()` passa a retornar `World.context()`; após cada proposta, lê `rationale.get("world")`, consulta `World.missing`, executa `World.refresh` (somente leitura) para fontes ausentes/vencidas ainda não tentadas na tentativa, emite evento de objetivo `world_refresh` com `{"attempt", "sources", "report"}`, atualiza `context["world"]` e re-propõe (limite de 8 fontes por tentativa); falha de refresh vira relatório de erro e o planejador decide com o que houver. `_invalidate_world(run_id)` remove as fontes mapeadas por `WORLD_SOURCES` a partir das ferramentas usadas no run quando a tentativa termina `failed`, tanto em run novo quanto em retomada. O evento `goal/plan` inclui `world` e `environment`.
+- [genesis/planner.py](genesis/planner.py): `Builder` ganhou `world_sources`, `environment` e `world(*sources)`; helper `world_fact(ctx, source)` lê somente `ctx["world"]["facts"][source]`. `RulePlanner.propose` registra `last["world"]` e `last["environment"]` quando presentes. `op_oficina` declara `oficina`: sem falha e sem fato fresco de estado existente mantém o plano normal de seed; com fato fresco `buggy`/`fixed`/`changed` (ou após falha `oficina.*`) usa a árvore de inspeção (`oficina_recovery`). `op_software` declara `project`: com fato fresco `matches == True` e sem falha anterior `project.*`, planeja apenas `project.test` com pós-condição + assert; caso contrário mantém `inspect → branch → build/test → assert`.
+- [genesis/adapters.py](genesis/adapters.py): `Adapters.test()` (projeto cronômetro) retorna também `project="cronometro"` e `matches=True`, então um teste bem-sucedido deixa o fato fresco de `project` com `matches: true`.
+- [genesis/__init__.py](genesis/__init__.py) e [pyproject.toml](pyproject.toml): versão 0.5.0.
+- [tests/test_operational.py](tests/test_operational.py): 37 testes no arquivo (9 novos; 262 no total): `World.context`/`invalidate`; decisões do `RulePlanner` com fatos frescos (oficina fixed/buggy/absent/ausente/vencido; projeto matches/differs); `Agent` refrescando fonte vencida antes de decidir; fallback quando o refresh falha; protocolo `rationale.world` para planejador customizado; invalidação após tentativa falha sem sobrescrever `changed`; reuso do projeto cronômetro só com `project.test`, recusa de adulteração e recuperação sem sobrescrita; CLI em duas execuções no mesmo home sem autorizações na segunda. O teste da segunda execução com mundo fresco foi renomeado/atualizado (`test_agent_completes_workshop_then_uses_fresh_world_on_second_run`); o replanejamento legado sem mundo continua coberto em `test_agent_without_world_replans_on_existing_workshop`.
+- Documentação: [CHANGELOG.md](CHANGELOG.md), [README.md](README.md), [README.pt-BR.md](README.pt-BR.md), [docs/GUIDE.md](docs/GUIDE.md), [docs/pt-BR/GUIA.md](docs/pt-BR/GUIA.md), [ARCHITECTURE.md](ARCHITECTURE.md), [AGENTS.md](AGENTS.md), [TESTES.md](TESTES.md), [ROADMAP.md](ROADMAP.md) e este handoff.
+
+### Decisões de projeto
+
+- **O planejador declara a dependência, o supervisor garante o frescor.** `rationale["world"]` é o contrato comum a operadores de regras, planejadores customizados e LLM (que pode preencher a mesma chave). O `Agent` atualiza apenas fontes declaradas, somente com ferramentas `write=False` do `REFRESH` já existente, no máximo uma vez por fonte e por tentativa; sem `rationale["world"]` nada muda.
+- **Fato vencido nunca chega à decisão.** `World.context` filtra `fresh`; o resumo exibido por `world` continua com o formato anterior (`summary()`), e `World.refresh`/`context` permanecem separados.
+- **Falha desconfia do mundo.** Uma tentativa `failed` pode ter alterado arquivos antes do rollback ou da recusa; por isso as fontes das ferramentas usadas no run são invalidadas antes do replanejamento, forçando uma nova leitura na tentativa seguinte. Execuções `complete`/`paused`/`uncertain` seguem sendo a única fonte de alimentação do mundo (`verified`).
+- **`oficina`:** estado fresco `fixed` usa a árvore de inspeção (`inspect` → testa), sem seed nem fix, e portanto sem autorizações; `buggy` inspeciona, corrige e testa; `changed` inspeciona e recusa sem tocar no arquivo; `absent` mantém o plano normal curto de seed. O mesmo plano de recuperação que falhar é bloqueado pelo supervisor (`stalled`).
+- **`software`:** `matches: true` fresco evita `inspect`/`build` e roda só `project.test` (sem autorização de escrita). `project.test` recusa com `PermissionError("project changed")` se o modelo de arquivos divergir, então uma adulteração posterior ao fato fresco nunca é executada como se fosse o projeto original; a falha invalida `project`, o próximo refresh mostra `matches: false` e o plano de recuperação continua sem autorização para sobrescrever. `project.build` continua exigindo autorização e recusando sobrescrita.
+- **Compatibilidade:** `Adapters.test` ganhou campos extras nos fatos observados (mesma ferramenta, mesma verificação; nenhum campo de `schema()` mudou). `RulePlanner.last` ganhou chaves opcionais. `World.summary` e o catálogo de 7 missões permanecem intactos.
+
+## Testes e evidências reais (0.5.0)
+
+- **Automatizados:** `python -m unittest discover` → **262 testes OK** (~12 s) no Windows 11, Python 3.12; `python -m unittest tests.test_operational` → 37 testes OK.
+- **Validação real no Windows** (`GENESIS_HOME` isolado em `%TEMP%\opencode\genesis-050-live`, `genesis-050-stale`, `genesis-050-project`, processos `python -m genesis ...` separados; detalhes em [TESTES.md](TESTES.md)):
+  - `--version` → `GENESIS 0.5.0`.
+  - `goal "corrigir oficina"` (`SIM`, `SIM`) em home novo → `world_refresh` inicial de `oficina` (`fresh`), plano `oficina` com `environment: {oficina: absent}`, `complete` em 1 tentativa; no banco, o run registrou `granted` apenas para `oficina.seed` e `oficina.fix`.
+  - Segunda execução de `goal "corrigir oficina"` sem nenhuma resposta → `complete` em 1 tentativa, sem `world_refresh` e sem `authorization`/`granted` no run (conferido na saída e no SQLite); plano `oficina_recovery` com `environment: {oficina: fixed}`, verificações `oficina.inspect` e `oficina.test`.
+  - Fato vencido: `oficina` `fixed` com 500 s inserido no SQLite (`world` mostra `stale`) → `goal "corrigir oficina"` dispara `world_refresh` e o `oficina.inspect` real mostra `absent`; plano normal `oficina` com `seed`/`fix`; `complete`. O fato falso vencido não influenciou a decisão.
+  - `goal "criar projeto cronometro e testar"` (`SIM`) em home novo → `world_refresh` inicial de `project` (`matches: false`), plano `software` com `environment: {project: differs}`, autorização `project.build` (único `granted` do run no SQLite), `complete`.
+  - Segunda execução do projeto sem resposta → `complete` em 1 tentativa, sem `world_refresh` e sem `authorization`/`granted` no run; plano `environment: {project: matches}`, verificações apenas `project.test` e asserção.
+  - Adulterar `cronometro/tempo.py` com `# custom edit\n` e repetir sem resposta → `denied`, 1 tentativa `failed` em `project.test` (`PermissionError`, `project changed`), sem `authorization`/`granted` no run; `project` invalidado (`world` vazio) e arquivo preservado. Um novo objetivo refresca `project` → `matches: false`, tenta recuperação sem autorização e termina `stalled` sem sobrescrever. Restaurar os bytes originais e repetir → `complete`.
+- **Auditoria, pacote e commit:** `python -m tools.audit` sem problemas; artefatos 0.5.0 (ZIP do código, wheel, sdist e `GENESIS-0.5.0-SHA256SUMS.txt`) gerados em `outputs/`, fora do repositório; wheel validado fora do repositório; commit local sem push e sem remoto configurado.
+
+## Erros encontrados e corrigidos nesta etapa
+
+- `Adapters.test()` inicialmente não incluía `project`/`matches` nos fatos, então um teste bem-sucedido não deixava o fato fresco necessário para o próximo planejamento pular `inspect`/`build`; corrigido no adaptador.
+- O teste existente da segunda execução da oficina esperava `failed` → `complete`; com mundo fresco `fixed` o plano correto passou a ser a árvore de inspeção em 1 tentativa, sem autorização. O teste foi atualizado para o novo contrato e o caminho legado sem mundo ganhou teste próprio.
+- O refresh pré-decisão pode rodar de novo após uma tentativa falha porque `_invalidate_world` apaga a fonte; os testes foram ajustados para contar dois `world_refresh` no cenário `changed`/`stalled` e para conferir `world` vazio após o `denied` do projeto adulterado.
+- No projeto cronômetro o arquivo fixo é `cronometro/tempo.py` (não `cronometro.py`); o teste de adulteração foi corrigido para o caminho real.
+
+## Pendências e próximos passos
+
+1. **Publicação:** não houve `git push`, criação de repositório remoto, envio ao GitHub nem publicação de pacote; aguardar autorização específica.
+2. **Provedor real (próxima prioridade alta do roadmap):** testar, se desejado, endpoint real compatível com chat completions e comparar `RulePlanner` × provedor em casos controlados; os testes atuais usam servidor HTTP local simulado e o protocolo `rationale["world"]` foi exercitado com planejador customizado offline. Manter o modo offline como padrão.
+3. **Fontes `desktop`/`studio`:** o refresh pré-decisão é o mesmo para todas as fontes, mas a validação ao vivo desta etapa cobriu apenas `oficina` e `project`; exercitar `desktop`/`studio` quando DeskDive/Studio estiverem disponíveis.
+4. **MORRO (laboratório, pausado):** implementar recuperação adaptativa do salto da 8ª pipa em `navigation.py`/`festival.py` e reexecutar corrida real de 2 voltas em cópia local; validar MORRO 0.31.1 no Studio quando o usuário pedir. Nada disso bloqueia o núcleo.
+5. **Central Tkinter:** não foi adicionado painel de objetivos nem aberta a GUI nesta etapa; rótulo de versão dinâmico preservado.
+6. **Limites restantes da retomada por escopo:** validação ao vivo apenas no escopo `oficina`; `lab`/`project` cobertos por testes unitários; escopos de terceiros dependem do contrato documentado; a bancada Tk efêmera não retoma entre processos; checkpoints antigos de ferramentas que ganharam `scope` precisam de nova execução.
+
+## Reprodução rápida
+
+```powershell
+cd genesis-open-source
+python -m unittest discover -v
+$env:GENESIS_HOME = "$env:TEMP\genesis-050-trial"
+python -m genesis --version
+python -m genesis goal "corrigir oficina"
+python -m genesis goal "corrigir oficina"
+python -m genesis goal "criar projeto cronometro e testar"
+python -m genesis goal "criar projeto cronometro e testar"
+python -m genesis world
+python -m genesis goals
+python -m tools.audit
+```
+
+A primeira execução de `corrigir oficina` pede duas autorizações (`oficina.seed`, `oficina.fix`); a segunda deve concluir em 1 tentativa sem pedir nada. O mesmo para o projeto cronômetro (primeira pede `project.build`; segunda só roda `project.test`). Para o cenário de fato vencido, insira um `oficina` com `observed` antigo no SQLite do `GENESIS_HOME` antes de executar. Para divergência de retomada: pause com `--pause-after 3`, altere `oficina/media.py`, rode `goal --resume ID` (código 2, `checkpoint diverged`), restaure e repita.
+
+---
+
+# Histórico · GENESIS_HANDOFF 0.4.1
 
 **Data:** 29/12/2026 · **Versão:** `0.4.1` · **Repositório canônico:** `genesis-open-source` (local, branch `main`, sem remoto configurado) · **Publicação:** não realizada (aguardando autorização específica)
 

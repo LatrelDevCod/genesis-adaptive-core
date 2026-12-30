@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -25,6 +26,16 @@ from genesis.world import World
 
 def mission(*steps, **options):
     return dict(schema=2, id="test_goal", steps=list(steps), **options)
+
+
+def plan_tools(steps):
+    names = []
+    for step in steps:
+        if "tool" in step:
+            names.append(step["tool"])
+        for branch in ("then", "else", "body"):
+            names.extend(plan_tools(step.get(branch, [])))
+    return names
 
 
 class Operational(unittest.TestCase):
@@ -197,6 +208,69 @@ class Operational(unittest.TestCase):
         self.assertEqual(set(stored), {"desktop"})
         self.assertEqual(stored["desktop"]["facts"], {"available": True})
 
+    def test_world_context_excludes_stale_facts_and_invalidate(self):
+        now = [300.0]
+        world = World(self.mem, clock=lambda: now[0], ttls={"desktop": 10})
+        world.observe("desktop", Observation("DeskDive.MCP", {"available": True}))
+        world.observe("oficina", Observation("filesystem", {"state": "fixed"}))
+        ctx = world.context()
+        self.assertEqual(ctx["fresh"], ["desktop", "oficina"])
+        self.assertEqual(ctx["facts"], {"desktop": {"available": True}, "oficina": {"state": "fixed"}})
+        now[0] += 11
+        ctx = world.context()
+        self.assertEqual(ctx["fresh"], ["oficina"])
+        self.assertEqual(ctx["stale"], ["desktop"])
+        self.assertEqual(ctx["facts"], {"oficina": {"state": "fixed"}})
+        self.assertNotIn("facts", world.summary())
+        self.assertEqual(world.invalidate(["oficina", "missing"]), ["oficina"])
+        self.assertEqual(world.missing(["oficina", "desktop"]), ["oficina", "desktop"])
+        self.assertEqual(world.invalidate(["oficina"]), [])
+
+    def test_rule_planner_uses_fresh_world_facts(self):
+        planner = RulePlanner()
+
+        def propose(goal, facts):
+            ctx = {"approved": []}
+            if facts is not None:
+                ctx["world"] = {"facts": facts}
+            mission_doc = planner.propose(goal, self.catalog, ctx)
+            return planner.last, plan_tools(mission_doc["steps"])
+
+        fixed, tools = propose("corrigir oficina", {"oficina": {"state": "fixed", "passed": True}})
+        self.assertEqual(fixed["world"], ["oficina"])
+        self.assertEqual(fixed["environment"], {"oficina": "fixed"})
+        self.assertEqual(fixed["operators"], ["oficina_recovery"])
+        self.assertEqual(tools[0], "oficina.inspect")
+
+        buggy, tools = propose("corrigir oficina", {"oficina": {"state": "buggy"}})
+        self.assertEqual(buggy["environment"], {"oficina": "buggy"})
+        self.assertEqual(buggy["operators"], ["oficina_recovery"])
+        self.assertEqual(tools[0], "oficina.inspect")
+
+        absent, tools = propose("corrigir oficina", {"oficina": {"state": "absent"}})
+        self.assertEqual(absent["environment"], {"oficina": "absent"})
+        self.assertEqual(absent["operators"], ["oficina"])
+        self.assertEqual(tools, ["oficina.seed", "oficina.test", "oficina.fix", "oficina.test"])
+
+        legacy, legacy_tools = propose("corrigir oficina", None)
+        self.assertEqual(legacy["world"], ["oficina"])
+        self.assertNotIn("environment", legacy)
+        self.assertEqual(legacy["operators"], ["oficina"])
+        self.assertEqual(legacy_tools, tools)
+        stale, stale_tools = propose("corrigir oficina", {})
+        self.assertEqual(stale["world"], ["oficina"])
+        self.assertNotIn("environment", stale)
+        self.assertEqual(stale_tools, tools)
+
+        project, tools = propose("criar projeto cronometro e testar", {"project": {"matches": True}})
+        self.assertEqual(project["environment"], {"project": "matches"})
+        self.assertEqual(project["world"], ["project"])
+        self.assertEqual(tools, ["project.test"])
+        differ, tools = propose("criar projeto cronometro e testar", {"project": {"matches": False}})
+        self.assertEqual(differ["environment"], {"project": "differs"})
+        self.assertIn("project.inspect", tools)
+        self.assertIn("project.build", tools)
+
     # --- workshop with deliberate fault --------------------------------------
 
     def test_oficina_cycle_detects_failure_and_verifies_fix(self):
@@ -241,7 +315,7 @@ class Operational(unittest.TestCase):
 
     # --- goal supervisor -----------------------------------------------------
 
-    def test_agent_completes_workshop_then_replans_on_second_run(self):
+    def test_agent_completes_workshop_then_uses_fresh_world_on_second_run(self):
         world = World(self.mem)
         agent = self.agent(world=world)
         first = agent.achieve("corrigir oficina")
@@ -253,23 +327,30 @@ class Operational(unittest.TestCase):
         stored = world.snapshot()
         self.assertEqual(stored["oficina"]["facts"]["state"], "fixed")
         self.assertTrue(stored["oficina"]["facts"]["passed"])
+        goal_events = [e for e in self.events if e["path"] == "goal"]
+        refresh = [e for e in goal_events if e["kind"] == "world_refresh"]
+        self.assertEqual(len(refresh), 1)
+        self.assertEqual(refresh[0]["data"]["sources"], ["oficina"])
+        self.assertEqual(refresh[0]["data"]["report"]["oficina"]["status"], "fresh")
+        first_plan = next(e for e in goal_events if e["kind"] == "plan")
+        self.assertEqual(first_plan["data"]["operators"], ["oficina"])
+        self.assertEqual(first_plan["data"]["world"], ["oficina"])
+        self.assertEqual(first_plan["data"]["environment"], {"oficina": "absent"})
 
         self.asks.clear()
         self.events.clear()
         second = agent.achieve("corrigir oficina")
         self.assertEqual(second["status"], "complete", second)
-        self.assertEqual([a["status"] for a in second["attempts"]], ["failed", "complete"])
-        failure = second["attempts"][0]["failure"]
-        self.assertEqual(failure["tool"], "oficina.seed")
-        self.assertEqual(failure["category"], "tool")
-        self.assertEqual(self.asks, ["oficina.seed"])
+        self.assertEqual([a["status"] for a in second["attempts"]], ["complete"])
+        self.assertEqual(self.asks, [])
         goal_events = [e for e in self.events if e["path"] == "goal"]
-        self.assertTrue(any(e["kind"] == "replan" for e in goal_events))
+        self.assertFalse(any(e["kind"] == "world_refresh" for e in goal_events))
         plans = [e for e in goal_events if e["kind"] == "plan"]
-        self.assertEqual(plans[1]["data"]["operators"], ["oficina_recovery"])
-        self.assertIn("oficina_recovery", plans[1]["data"]["operators"])
+        self.assertEqual(plans[0]["data"]["operators"], ["oficina_recovery"])
+        self.assertEqual(plans[0]["data"]["environment"], {"oficina": "fixed"})
+        self.assertEqual(plans[0]["data"]["world"], ["oficina"])
         self.assertEqual(self.mem.goal_get(second["id"])["status"], "complete")
-        run = second["attempts"][1]["run"]
+        run = second["attempts"][0]["run"]
         verified = [
             r[0]
             for r in self.mem.db.execute(
@@ -279,6 +360,184 @@ class Operational(unittest.TestCase):
         ]
         self.assertEqual(verified, ["oficina.inspect", "oficina.test"])
         self.assertIsNotNone(self.mem.mission_get(run))
+
+    def test_agent_without_world_replans_on_existing_workshop(self):
+        self.env.oficina_seed()
+        self.env.oficina_fix()
+        agent = self.agent()
+        result = agent.achieve("corrigir oficina")
+        self.assertEqual(result["status"], "complete", result)
+        self.assertEqual([a["status"] for a in result["attempts"]], ["failed", "complete"])
+        self.assertEqual(result["attempts"][0]["failure"]["tool"], "oficina.seed")
+        self.assertEqual(self.asks, ["oficina.seed"])
+        plans = [e for e in self.events if e["path"] == "goal" and e["kind"] == "plan"]
+        self.assertEqual(plans[1]["data"]["operators"], ["oficina_recovery"])
+        self.assertIsNone(plans[0]["data"]["environment"])
+
+    def test_agent_refreshes_stale_world_before_planning(self):
+        now = [1000.0]
+        world = World(self.mem, clock=lambda: now[0], ttls={"oficina": 30})
+        world.observe(
+            "oficina",
+            Observation(
+                "filesystem", {"project": "oficina", "state": "fixed", "matches": True, "passed": True}
+            ),
+        )
+        now[0] += 31
+        agent = self.agent(world=world)
+        result = agent.achieve("corrigir oficina")
+        # The stale "fixed" fact is refreshed to the real "absent" state before deciding.
+        self.assertEqual(result["status"], "complete", result)
+        self.assertEqual([a["status"] for a in result["attempts"]], ["complete"])
+        self.assertEqual(self.asks, ["oficina.seed", "oficina.fix"])
+        goal_events = [e for e in self.events if e["path"] == "goal"]
+        refresh = [e for e in goal_events if e["kind"] == "world_refresh"]
+        self.assertEqual(len(refresh), 1)
+        self.assertEqual(refresh[0]["data"]["sources"], ["oficina"])
+        self.assertEqual(refresh[0]["data"]["report"]["oficina"]["status"], "fresh")
+        plan = next(e for e in goal_events if e["kind"] == "plan")
+        self.assertEqual(plan["data"]["operators"], ["oficina"])
+        self.assertEqual(plan["data"]["environment"], {"oficina": "absent"})
+        self.assertEqual(plan["data"]["world"], ["oficina"])
+        snap = world.snapshot()
+        self.assertEqual(snap["oficina"]["status"], "fresh")
+        self.assertEqual(snap["oficina"]["facts"]["state"], "fixed")
+        self.assertTrue(snap["oficina"]["facts"]["passed"])
+
+    def test_agent_survives_failed_world_refresh(self):
+        world = World(self.mem)
+
+        def offline():
+            raise ConnectionError("offline")
+
+        self.tools["oficina.inspect"] = Tool({}, offline)
+        agent = self.agent(world=world)
+        result = agent.achieve("corrigir oficina")
+        self.assertEqual(result["status"], "complete", result)
+        self.assertEqual(self.asks, ["oficina.seed", "oficina.fix"])
+        goal_events = [e for e in self.events if e["path"] == "goal"]
+        refresh = next(e for e in goal_events if e["kind"] == "world_refresh")
+        self.assertEqual(
+            refresh["data"]["report"]["oficina"], {"status": "error", "error": "ConnectionError"}
+        )
+        plan = next(e for e in goal_events if e["kind"] == "plan")
+        self.assertEqual(plan["data"]["operators"], ["oficina"])
+        self.assertIsNone(plan["data"]["environment"])
+
+    def test_agent_world_protocol_refreshes_custom_planner(self):
+        now = [500.0]
+        world = World(self.mem, clock=lambda: now[0], ttls={"oficina": 10})
+        world.observe("oficina", Observation("filesystem", {"state": "fixed"}))
+        now[0] += 11
+        seen = []
+
+        class NeedsWorld:
+            name = "needs-world"
+            last = None
+
+            def propose(self, goal, catalog, context):
+                facts = (context.get("world") or {}).get("facts", {})
+                seen.append(dict(facts.get("oficina", {})))
+                self.last = {"planner": "needs-world", "confidence": 0.7, "world": ["oficina"]}
+                return mission(
+                    {
+                        "id": "s",
+                        "tool": "math.sum",
+                        "args": {"a": 2, "b": 5},
+                        "after": ["$last.total", "eq", 7],
+                    }
+                )
+
+        agent = self.agent(planner=NeedsWorld(), world=world)
+        result = agent.achieve("somar 2 e 5")
+        self.assertEqual(result["status"], "complete", result)
+        self.assertEqual(
+            seen, [{}, {"project": "oficina", "state": "absent", "matches": False}]
+        )
+        goal_events = [e for e in self.events if e["path"] == "goal"]
+        refreshes = [e for e in goal_events if e["kind"] == "world_refresh"]
+        self.assertEqual(len(refreshes), 1)
+        self.assertEqual(refreshes[0]["data"]["sources"], ["oficina"])
+
+    def test_agent_invalidates_world_after_failed_attempt_and_never_overwrites(self):
+        self.env.oficina_seed()
+        target = self.env.oficina() / "media.py"
+        target.write_text("# custom\n", encoding="utf8")
+        world = World(self.mem)
+        agent = self.agent(world=world)
+        result = agent.achieve("corrigir oficina")
+        self.assertEqual(result["status"], "stalled", result)
+        self.assertEqual([a["status"] for a in result["attempts"]], ["failed"])
+        self.assertEqual(self.asks, [])
+        self.assertEqual(target.read_text(encoding="utf8"), "# custom\n")
+        goal_events = [e for e in self.events if e["path"] == "goal"]
+        plans = [e for e in goal_events if e["kind"] == "plan"]
+        self.assertEqual(plans[0]["data"]["environment"], {"oficina": "changed"})
+        # Attempt 1 refreshes the missing source; the failed attempt invalidates it again,
+        # so attempt 2 refreshes once more before the repeated plan is blocked.
+        refreshes = [e for e in goal_events if e["kind"] == "world_refresh"]
+        self.assertEqual(len(refreshes), 2)
+        snap = world.snapshot()
+        self.assertEqual(snap["oficina"]["status"], "fresh")
+        self.assertEqual(snap["oficina"]["facts"]["state"], "changed")
+
+    def test_agent_uses_fresh_project_world_and_detects_tampering(self):
+        world = World(self.mem)
+        agent = self.agent(world=world)
+        first = agent.achieve("criar projeto cronometro e testar")
+        self.assertEqual(first["status"], "complete", first)
+        self.assertEqual([a["status"] for a in first["attempts"]], ["complete"])
+        self.assertEqual(self.asks, ["project.build"])
+        plans = [e for e in self.events if e["path"] == "goal" and e["kind"] == "plan"]
+        self.assertEqual(plans[0]["data"]["operators"], ["software"])
+        self.assertEqual(plans[0]["data"]["environment"], {"project": "differs"})
+        stored = world.snapshot()["project"]["facts"]
+        self.assertTrue(stored["matches"])
+        self.assertTrue(stored["passed"])
+
+        self.asks.clear()
+        self.events.clear()
+        second = agent.achieve("criar projeto cronometro e testar")
+        self.assertEqual(second["status"], "complete", second)
+        self.assertEqual([a["status"] for a in second["attempts"]], ["complete"])
+        self.assertEqual(self.asks, [])
+        goal_events = [e for e in self.events if e["path"] == "goal"]
+        self.assertFalse(any(e["kind"] == "world_refresh" for e in goal_events))
+        plan = next(e for e in goal_events if e["kind"] == "plan")
+        self.assertEqual(plan["data"]["operators"], ["software"])
+        self.assertEqual(plan["data"]["environment"], {"project": "matches"})
+        run = second["attempts"][0]["run"]
+        verified = [
+            r[0]
+            for r in self.mem.db.execute(
+                "SELECT tool FROM events WHERE run=? AND kind='verified' AND tool LIKE 'project.%'",
+                (run,),
+            )
+        ]
+        self.assertEqual(verified, ["project.test"])
+
+        # Tampering after the fresh observation: the test-only plan fails, the failed
+        # attempt invalidates the source and the edited file is preserved.
+        target = self.env.project() / "tempo.py"
+        target.write_text("# custom\n", encoding="utf8")
+        self.asks.clear()
+        self.events.clear()
+        third = agent.achieve("criar projeto cronometro e testar")
+        self.assertEqual(third["status"], "denied", third)
+        self.assertEqual([a["status"] for a in third["attempts"]], ["failed"])
+        self.assertEqual(third["attempts"][0]["failure"]["category"], "permission")
+        self.assertEqual(self.asks, [])
+        self.assertEqual(target.read_text(encoding="utf8"), "# custom\n")
+        self.assertNotIn("project", world.snapshot())
+
+        # A fresh goal refreshes the truth first and still never overwrites the edit.
+        self.asks.clear()
+        fourth = agent.achieve("criar projeto cronometro e testar")
+        self.assertEqual(fourth["status"], "stalled", fourth)
+        self.assertEqual([a["status"] for a in fourth["attempts"]], ["failed", "failed"])
+        self.assertEqual(self.asks, ["project.build"])
+        self.assertEqual(target.read_text(encoding="utf8"), "# custom\n")
+        self.assertEqual(world.snapshot()["project"]["facts"], {"matches": False, "project": "cronometro"})
 
     def test_agent_repairs_buggy_workshop_after_failed_attempt(self):
         self.env.oficina_seed()
@@ -944,14 +1203,29 @@ class Operational(unittest.TestCase):
         )
         paused = json.loads(out.strip().splitlines()[-1])
         self.assertEqual(paused["status"], "paused")
+        db = sqlite3.connect(home / "genesis.sqlite3")
+        before = db.execute("SELECT COALESCE(MAX(rowid), 0) FROM events").fetchone()[0]
+        db.close()
         out = self.invoke(home, "goal", "--resume", paused["id"])
         resumed = json.loads(out.strip().splitlines()[-1])
         self.assertEqual(resumed["status"], "complete")
         self.assertEqual(resumed["confidence"], 1.0)
         rows = [json.loads(line) for line in out.strip().splitlines() if line.startswith("{")]
-        self.assertEqual([r for r in rows if r.get("kind") == "granted"], [])
+        self.assertEqual([r for r in rows if r.get("kind") == "authorization"], [])
         verified = [r.get("tool") for r in rows if r.get("kind") == "verified" and r.get("path") != "goal"]
         self.assertEqual(verified, ["oficina.test", ""])
+        db = sqlite3.connect(home / "genesis.sqlite3")
+        new_grants = db.execute(
+            "SELECT tool FROM events WHERE run=? AND kind='granted' AND rowid>?",
+            (resumed["attempts"][-1]["run"], before),
+        ).fetchall()
+        all_grants = db.execute(
+            "SELECT tool FROM events WHERE run=? AND kind='granted' ORDER BY rowid",
+            (resumed["attempts"][-1]["run"],),
+        ).fetchall()
+        db.close()
+        self.assertEqual(new_grants, [])
+        self.assertEqual(all_grants, [("oficina.seed",), ("oficina.fix",)])
         self.assertEqual(
             [r.get("tool") for r in rows if r.get("path") == "goal" and r.get("kind") == "complete"],
             [""],
@@ -983,6 +1257,51 @@ class Operational(unittest.TestCase):
         out = self.invoke(home2, "goal", "--resume", paused2["id"])
         self.assertEqual(json.loads(out.strip().splitlines()[-1])["status"], "complete")
         self.assertEqual(media2.read_bytes(), fixed2)
+
+    def test_cli_world_aware_second_run_without_approvals(self):
+        home = self.path / "cli world"
+        out = self.invoke(home, "goal", "corrigir oficina", answer="SIM\nSIM\n")
+        first = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(first["status"], "complete")
+        self.assertEqual([a["status"] for a in first["attempts"]], ["complete"])
+        db = sqlite3.connect(home / "genesis.sqlite3")
+        first_grants = [
+            r[0]
+            for r in db.execute(
+                "SELECT tool FROM events WHERE run=? AND kind='granted' ORDER BY rowid",
+                (first["attempts"][0]["run"],),
+            )
+        ]
+        db.close()
+        self.assertEqual(first_grants, ["oficina.seed", "oficina.fix"])
+        rows = [json.loads(line) for line in out.strip().splitlines() if line.startswith("{")]
+        refresh = [r for r in rows if r.get("path") == "goal" and r.get("kind") == "world_refresh"]
+        self.assertEqual(len(refresh), 1)
+        self.assertEqual(refresh[0]["data"]["sources"], ["oficina"])
+        self.assertEqual(refresh[0]["data"]["report"]["oficina"]["status"], "fresh")
+
+        out = self.invoke(home, "goal", "corrigir oficina", answer="")
+        second = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(second["status"], "complete")
+        self.assertEqual([a["status"] for a in second["attempts"]], ["complete"])
+        rows = [json.loads(line) for line in out.strip().splitlines() if line.startswith("{")]
+        self.assertEqual([r for r in rows if r.get("kind") == "authorization"], [])
+        db = sqlite3.connect(home / "genesis.sqlite3")
+        second_grants = db.execute(
+            "SELECT tool FROM events WHERE run=? AND kind='granted'", (second["attempts"][0]["run"],)
+        ).fetchall()
+        db.close()
+        self.assertEqual(second_grants, [])
+        self.assertEqual(
+            [r for r in rows if r.get("path") == "goal" and r.get("kind") == "world_refresh"], []
+        )
+        plan = next(r for r in rows if r.get("path") == "goal" and r.get("kind") == "plan")
+        self.assertEqual(plan["data"]["operators"], ["oficina_recovery"])
+        self.assertEqual(plan["data"]["environment"], {"oficina": "fixed"})
+        verified = [
+            r.get("tool") for r in rows if r.get("kind") == "verified" and r.get("path") != "goal"
+        ]
+        self.assertEqual(verified, ["oficina.inspect", "oficina.test", ""])
 
 
 if __name__ == "__main__":
