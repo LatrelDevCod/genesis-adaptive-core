@@ -6,7 +6,7 @@
 
 GENESIS is a local Python automation framework for people who want to see what a task will do, approve changes and check the result. Describe a mission in JSON or state a goal in Portuguese or English, inspect the plan, then run it with a local SQLite history. A goal supervisor can replan after a failure and resume paused work, while a sourced environment model keeps verified observations. The core works offline using the Python standard library.
 
-**0.4.0 · Alpha**  |  **Python 3.11+**  |  **MIT**  |  **Windows integrations are experimental**
+**0.4.1 · Alpha**  |  **Python 3.11+**  |  **MIT**  |  **Windows integrations are experimental**
 
 ## Try it in a minute
 
@@ -68,7 +68,7 @@ flowchart LR
 
 The engine ranks declared read alternatives using past outcomes. A separate lab explores transformations and learns policies in a simulator. The lab has no access to your keyboard, desktop or Studio. A discovered rule does not grant new permissions.
 
-Above the engine, the goal supervisor asks a planner for a Mission V2 plan, compiles and validates it before any side effect, and records each attempt. Failures are classified (permission, communication, environment, tool, planning, implementation). Planning failures are bounded by `--max-attempts`; the same failed plan is not repeated, except for one transient communication retry; permission denial stops immediately; paused or uncertain runs are never retried automatically. Paused goals resume from the saved engine checkpoint after re-verifying earlier effects. The built-in rules planner works offline. An optional chat-completions compatible provider is used only when you pass `--provider llm` and set `GENESIS_LLM_URL`, `GENESIS_LLM_MODEL` and, if needed, `GENESIS_LLM_KEY`; its output receives no special trust.
+Above the engine, the goal supervisor asks a planner for a Mission V2 plan, compiles and validates it before any side effect, and records each attempt. Failures are classified (permission, communication, environment, tool, planning, implementation). Planning failures are bounded by `--max-attempts`; the same failed plan is not repeated, except for one transient communication retry; permission denial stops immediately; paused or uncertain runs are never retried automatically. Paused goals resume from the saved engine checkpoint after re-observing the latest verified write of each declared resource scope: chained writes such as the workshop seed → fix resume safely, while independent scopes and tools without a declared scope are checked strictly and external divergence is refused. The built-in rules planner works offline. An optional chat-completions compatible provider is used only when you pass `--provider llm` and set `GENESIS_LLM_URL`, `GENESIS_LLM_MODEL` and, if needed, `GENESIS_LLM_KEY`; its output receives no special trust.
 
 The environment model stores sourced facts, confidence, observation time and TTL status in SQLite. Goal runs update it only from independently verified observations, and `world --refresh` calls read-only probes. The model never turns an unverified observation into a reliable fact. See [ARCHITECTURE.md](ARCHITECTURE.md) for the module and trust map.
 

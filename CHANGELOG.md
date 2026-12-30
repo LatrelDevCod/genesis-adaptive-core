@@ -1,5 +1,21 @@
 # Changelog · Histórico de versões
 
+## 0.4.1 · Unreleased / Em preparação
+
+### English
+
+- Added `Tool.scope` for checkpoint revalidation of chained writes. On resume, the engine re-observes the latest verified write of each declared resource scope instead of requiring intermediate postconditions that later writes legitimately replaced. Built-in scopes: `oficina` (`oficina.seed`/`oficina.fix`), `lab` (`lab.press`) and `project` (`project.build`). Tools without a scope keep strict per-call validation, independent scopes are always checked and legacy 5-field undo entries still resume strictly.
+- Chained workshop goals can now pause between `oficina.seed` and `oficina.fix` and resume across processes without repeating approved writes. A changed, rolled-back or tampered state is still refused with `checkpoint diverged`/`context diverged`, leaves the goal paused and preserves files. The CLI reports verification errors without a traceback and exits with code 2.
+- Added 6 offline tests (253 total): shared-scope chaining, independent-scope tampering, conservative default scope, workshop pause/resume, chained divergence refusal and a CLI end-to-end pause/resume/divergence flow. Cross-process live validation on Windows is recorded in [TESTES.md](TESTES.md).
+- Updated version labels to 0.4.1.
+
+### Português
+
+- Novo `Tool.scope` para revalidação de checkpoint em escritas encadeadas. Na retomada, o motor reobserva a última escrita verificada de cada escopo de recurso declarado em vez de exigir pós-condições intermediárias que escritas posteriores substituíram legitimamente. Escopos incluídos: `oficina` (`oficina.seed`/`oficina.fix`), `lab` (`lab.press`) e `project` (`project.build`). Ferramentas sem escopo mantêm validação estrita por chamada, escopos independentes são sempre conferidos e entradas antigas de undo com 5 campos continuam retomando de forma estrita.
+- Objetivos encadeados da oficina agora podem pausar entre `oficina.seed` e `oficina.fix` e retomar entre processos sem repetir escritas já autorizadas. Estado alterado, revertido ou adulterado continua sendo recusado com `checkpoint diverged`/`context diverged`, mantém o objetivo pausado e preserva os arquivos. A linha de comando informa erros de verificação sem traceback e sai com código 2.
+- Incluídos 6 testes offline (253 no total): encadeamento por escopo compartilhado, adulteração de escopo independente, escopo padrão conservador, pausa/retomada da oficina, recusa de divergência encadeada e fluxo completo de pausa/retomada/divergência pela CLI. A validação real entre processos no Windows está registrada em [TESTES.md](TESTES.md).
+- Rótulos de versão atualizados para 0.4.1.
+
 ## 0.4.0 · Unreleased / Em preparação
 
 ### English

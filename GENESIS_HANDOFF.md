@@ -1,4 +1,77 @@
-# GENESIS_HANDOFF · 0.4.0
+# GENESIS_HANDOFF · 0.4.1
+
+**Data:** 29/12/2026 · **Versão:** `0.4.1` · **Repositório canônico:** `genesis-open-source` (local, branch `main`, sem remoto configurado) · **Publicação:** não realizada (aguardando autorização específica)
+
+Leia também: [README.pt-BR.md](README.pt-BR.md) · [Guia](docs/pt-BR/GUIA.md) · [Arquitetura](ARCHITECTURE.md) · [Testes](TESTES.md) · [ROADMAP.md](ROADMAP.md) · [AGENTS.md](AGENTS.md) · [CHANGELOG.md](CHANGELOG.md)
+
+## Objetivo da etapa
+
+Eliminar a limitação de retomada com múltiplas escritas registrada na 0.4.0 (pausa no meio de planos como `corrigir oficina`), mantendo a recusa quando o estado realmente divergiu e sem enfraquecer a verificação de escopos independentes. Base cumulativa: 0.4.0, 0.3.0 e anteriores preservados.
+
+## O que foi entregue na 0.4.1
+
+### Código alterado
+
+- [genesis/engine.py](genesis/engine.py): novo campo `Tool.scope` (string ou `args -> str`), incluído em `Tool.schema()` somente quando declarado; `Engine.scope_key()` agrupa escritas por escopo explícito ou por identidade `nome + args`; cada escrita confirmada grava `[nome, args, recibo, after, index, scope_key]` em `st["undo"]`; na retomada, o motor percorre o undo em ordem reversa e valida somente a entrada mais recente de cada escopo (reobserva com `verify`, confere `after` e `matches`), convertendo exceções de reobservação em `VerificationError("checkpoint diverged")`; o rollback aceita entradas de 5 ou 6 campos; entradas antigas sem escopo usam identidade estrita.
+- [genesis/adapters.py](genesis/adapters.py): escopos declarados — `oficina.seed`/`oficina.fix` → `oficina`, `lab.press` → `lab`, `project.build` → `project`.
+- [genesis/cli.py](genesis/cli.py): `main` captura `VerificationError` e imprime `GENESIS | ...` com código 2, sem traceback; o objetivo permanece `paused`.
+- [genesis/__init__.py](genesis/__init__.py) e [pyproject.toml](pyproject.toml): versão 0.4.1.
+- [tests/test_operational.py](tests/test_operational.py): 6 testes novos (28 no arquivo; 253 no total): escopo compartilhado genérico, escopo independente adulterado, escopo padrão conservador por argumento, pausa/retomada da oficina pelo `Agent`, divergência encadeada recusada e fluxo CLI pausa/retomada/divergência/restauração.
+- Documentação: [CHANGELOG.md](CHANGELOG.md), [README.md](README.md), [README.pt-BR.md](README.pt-BR.md), [docs/GUIDE.md](docs/GUIDE.md), [docs/pt-BR/GUIA.md](docs/pt-BR/GUIA.md), [ARCHITECTURE.md](ARCHITECTURE.md), [AGENTS.md](AGENTS.md), [TESTES.md](TESTES.md), [ROADMAP.md](ROADMAP.md) e este handoff. Ponteiro da cópia legada `GENESIS\GENESIS_HANDOFF.md` atualizado.
+
+### Decisões de projeto
+
+- O escopo é um contrato explícito do autor da ferramenta: a verificação da última escrita precisa cobrir todo o recurso compartilhado. Sem `scope`, o motor mantém a validação estrita por `nome + args`, conservadora em relação à 0.4.0; `scope` declarado altera a assinatura do catálogo e invalida checkpoints antigos apenas das ferramentas que o declararam.
+- `oficina` agrupa seed e fix porque `oficina_state`/`oficina_test` leem o conjunto completo de arquivos e conteúdos; `lab` agrupa cliques porque `lab.observe` + `matches` conferem pid e contagem; `project` cobre a inspeção do modelo de arquivos.
+- A recusa por divergência não altera o objetivo nem faz rollback: mantém `paused`, preserva arquivos e permite nova tentativa depois que o estado esperado for restaurado.
+- A janela Tk efêmera da bancada continua não retomável entre processos: a reobservação falha como divergência, por design.
+
+## Testes e evidências reais (0.4.1)
+
+- **Automatizados:** `python -m unittest discover` → **253 testes OK** (~10 s) no Windows 11, Python 3.12. `python -m unittest tests.test_operational` → 28 testes OK.
+- **Validação real no Windows** (`GENESIS_HOME` isolado em `%TEMP%\opencode\genesis-041-live` e `%TEMP%\opencode\genesis-041-diverge`, processos `python -m genesis ...` separados; detalhes em [TESTES.md](TESTES.md)):
+  - `--version` → `GENESIS 0.4.1`.
+  - `goal "corrigir oficina" --pause-after 3` (`SIM`, `SIM`) → `paused` rc 1; snapshot do run com 2 entradas de undo, ambas `scope:oficina`; `media.py` já corrigido.
+  - `goal --resume ID` em novo processo → `complete` rc 0, confiança 1.0; nenhum `granted` na retomada; run com autorizações apenas `oficina.seed`/`oficina.fix`, verificações `oficina.test` + asserção na retomada; `world` com `oficina` fresco `state: fixed`, `passed: true`.
+  - Segundo `goal "corrigir oficina" --pause-after 1` (`SIM`) → tentativa 1 `failed` (`oficina.seed`, `FileExistsError`), tentativa 2 `paused`; `goal --resume` → `complete` com tentativas `failed`/`complete`.
+  - Divergência: pausa após 3, `media.py` alterado para `# custom edit\n`, `goal --resume ID` → rc 2, stderr `GENESIS | checkpoint diverged` sem traceback; `goals` mantém `paused`; arquivo preservado. Restaurando os bytes originais, o mesmo `--resume` conclui `complete`.
+- **Auditoria, pacote e commit:** `python -m tools.audit` sem problemas; artefatos 0.4.1 (ZIP do código, wheel, sdist e `GENESIS-0.4.1-SHA256SUMS.txt`) gerados em `outputs/`, fora do repositório; commit local sem push e sem remoto configurado.
+
+## Erros encontrados e corrigidos nesta etapa
+
+- A retomada da 0.4.0 revalidava todas as escritas do undo com a pós-condição intermediária; após `oficina.seed` → `oficina.fix`, o seed falhava (`checkpoint diverged`) mesmo com o estado legítimo. Corrigido com escopos e validação da escrita mais recente por escopo.
+- `--resume` divergente deixava `VerificationError` subir como traceback na CLI; agora é capturado no topo, imprime `GENESIS | ...` e retorna código 2 sem alterar o objetivo pausado.
+
+## Pendências e próximos passos
+
+1. **Publicação:** não houve `git push`, criação de repositório remoto, envio ao GitHub nem publicação de pacote; aguardar autorização específica.
+2. **Planejamento sensível ao ambiente (próxima prioridade alta):** operadores que consultem `World.missing`/fatos vencidos e usem `world.refresh` ou leitura específica antes de decidir; testes com TTL e fontes `stale`.
+3. **Provedor real:** testar, se desejado, um endpoint real compatível com chat completions; os testes atuais usam servidor HTTP local simulado. Manter o modo offline como padrão.
+4. **MORRO (laboratório, pausado):** implementar recuperação adaptativa do salto da 8ª pipa em `navigation.py`/`festival.py` e reexecutar corrida real de 2 voltas em cópia local; validar MORRO 0.31.1 no Studio quando o usuário pedir. Nada disso bloqueia o núcleo.
+5. **Central Tkinter:** não foi adicionado painel de objetivos nem aberta a GUI nesta etapa; rótulo de versão dinâmico preservado.
+6. **Limites restantes da retomada por escopo:** validação ao vivo apenas no escopo `oficina`; `lab`/`project` cobertos por testes unitários; escopos de terceiros dependem do contrato documentado; a bancada Tk efêmera não retoma entre processos; checkpoints antigos de ferramentas que ganharam `scope` precisam de nova execução.
+
+## Reprodução rápida
+
+```powershell
+cd genesis-open-source
+python -m unittest discover -v
+$env:GENESIS_HOME = "$env:TEMP\genesis-041-trial"
+python -m genesis --version
+python -m genesis goal "corrigir oficina" --pause-after 3
+python -m genesis goal --resume ID_DO_OBJETIVO
+python -m genesis goal "corrigir oficina" --pause-after 1
+python -m genesis goal --resume ID_DO_OBJETIVO
+python -m genesis world
+python -m genesis goals
+python -m tools.audit
+```
+
+Para divergência: pause com `--pause-after 3`, altere `oficina/media.py`, rode `goal --resume ID` (código 2, `checkpoint diverged`), restaure o arquivo e repita `--resume` (código 0, `complete`).
+
+---
+
+# Histórico · GENESIS_HANDOFF 0.4.0
 
 **Data:** 29/12/2026 · **Versão:** `0.4.0` · **Repositório canônico:** `genesis-open-source` (local, branch `main`, sem remoto configurado) · **Publicação:** não realizada (aguardando autorização específica)
 
@@ -72,7 +145,7 @@ Continuar a GENESIS como plataforma generalista de inteligência operacional sob
 1. **Publicação:** não houve `git push`, criação de repositório remoto, envio ao GitHub nem publicação de pacote; aguardar autorização específica.
 2. **Provedor real:** testar, se desejado, um endpoint real compatível com chat completions; os testes atuais usam servidor HTTP local simulado. Manter o modo offline como padrão.
 3. **MORRO (laboratório, pausado):** implementar recuperação adaptativa do salto da 8ª pipa em `navigation.py`/`festival.py` (reobservar após incerteza, aumentar sigma/margem, sem fraude) e reexecutar corrida real de 2 voltas em cópia local; validar MORRO 0.31.1 no Studio quando o usuário pedir. Nada disso bloqueia o núcleo.
-4. **Limitação conhecida:** retomada de checkpoint em plano com múltiplas escritas cujas pós-condições mudam entre si (ex.: pausa no meio de `corrigir oficina`) pode falhar na reobservação; próximo alvo técnico sugerido em [ROADMAP.md](ROADMAP.md).
+4. **Limitação conhecida (resolvida na 0.4.1):** retomada de checkpoint em plano com múltiplas escritas cujas pós-condições mudam entre si (ex.: pausa no meio de `corrigir oficina`) falhava na reobservação; ver seção 0.4.1 acima ([ROADMAP.md](ROADMAP.md)).
 5. **Central Tkinter:** não foi adicionado painel de objetivos nem aberta a GUI nesta etapa; rótulo de versão atualizado; próximo passo sugerido no roadmap.
 6. **Higiene:** `python -m tools.audit` deve ser executado com todos os arquivos novos no índice Git antes do commit; nenhum banco, relatório, captura ou credencial deve entrar no repositório.
 

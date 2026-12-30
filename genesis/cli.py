@@ -9,7 +9,7 @@ from pathlib import Path
 from . import VERSION
 from .adapters import Adapters
 from .agent import Agent
-from .engine import Engine
+from .engine import Engine, VerificationError
 from .learning import derive, summary
 from .memory import Memory, encode
 from .paths import DATA, DB, bundled, prepare
@@ -109,6 +109,7 @@ def main(argv=None):
         TypeError,
         KeyError,
         OSError,
+        VerificationError,
         sqlite3.Error,
         RecursionError,
         EOFError,

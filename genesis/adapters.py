@@ -457,8 +457,11 @@ class Adapters:
                 lambda name: self.lab().observe(),
                 lambda r, name: self.lab().undo(r),
                 matches=lambda r, f: f["pid"] == r[0] and f["count"] == r[1] + 1,
+                scope="lab",
             ),
-            "project.build": Tool({}, self.build, True, self.inspect, self.rollback),
+            "project.build": Tool(
+                {}, self.build, True, self.inspect, self.rollback, scope="project"
+            ),
             "project.inspect": Tool({}, self.inspect),
             "project.test": Tool({}, self.test),
             "oficina.seed": Tool(
@@ -468,6 +471,7 @@ class Adapters:
                 self.oficina_inspect,
                 self.oficina_seed_undo,
                 matches=lambda r, f: f.get("state") == "buggy" and f.get("matches") is True,
+                scope="oficina",
             ),
             "oficina.inspect": Tool({}, self.oficina_inspect),
             "oficina.test": Tool({}, self.oficina_test),
@@ -478,6 +482,7 @@ class Adapters:
                 self.oficina_test,
                 self.oficina_fix_undo,
                 matches=lambda r, f: f.get("state") == "fixed" and f.get("passed") is True,
+                scope="oficina",
             ),
             "math.sum": Tool(
                 {"a": int, "b": int}, lambda a, b: Observation("python", {"total": a + b})

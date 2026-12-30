@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from genesis.adapters import Adapters
 from genesis.agent import Agent
-from genesis.engine import Engine, Tool
+from genesis.engine import Engine, Tool, VerificationError
 from genesis.learning import derive
 from genesis.memory import Memory
 from genesis.perception import Observation
@@ -312,7 +312,7 @@ class Operational(unittest.TestCase):
             return real.call()
 
         self.tools["oficina.fix"] = Tool(
-            real.params, flaky, True, real.verify, real.undo, matches=real.matches
+            real.params, flaky, True, real.verify, real.undo, matches=real.matches, scope=real.scope
         )
         agent = self.agent()
         result = agent.achieve("corrigir oficina")
@@ -452,6 +452,202 @@ class Operational(unittest.TestCase):
             agent.achieve(resume=paused["id"])
         with self.assertRaises(ValueError):
             agent.achieve(resume="missing")
+
+    def _pausing_engine(self, limit):
+        state = {"verified": 0, "limit": limit}
+
+        def emit(event):
+            if event["kind"] == "verified":
+                state["verified"] += 1
+            self.events.append(event)
+
+        runner = Engine(
+            self.mem,
+            self.tools,
+            allow=lambda n, a: (self.asks.append(n) or True),
+            stop=lambda: state["limit"] is not None and state["verified"] >= state["limit"],
+            emit=emit,
+        )
+        return runner, state
+
+    def test_resume_revalidates_latest_write_per_shared_scope(self):
+        store = {"value": 0, "calls": []}
+
+        def observe_value():
+            return Observation("sim.chain", {"value": store["value"]})
+
+        def bump(amount):
+            def call():
+                store["value"] += amount
+                store["calls"].append(amount)
+                return store["value"]
+
+            return call
+
+        self.tools["chain.one"] = Tool(
+            {}, bump(1), True, observe_value, matches=lambda r, f: f["value"] == r, scope="value"
+        )
+        self.tools["chain.two"] = Tool(
+            {}, bump(2), True, observe_value, matches=lambda r, f: f["value"] == r, scope="value"
+        )
+        plan = mission(
+            {"id": "a", "tool": "chain.one", "after": ["$last.value", "eq", 1]},
+            {"id": "b", "tool": "chain.two", "after": ["$last.value", "eq", 3], "needs": ["a"]},
+            {"id": "c", "tool": "chain.one", "after": ["$last.value", "eq", 4], "needs": ["b"]},
+        )
+        runner, state = self._pausing_engine(2)
+        paused = runner.run(plan)
+        self.assertEqual(paused["status"], "paused", paused)
+        self.assertEqual(len(paused["state"]["undo"]), 2)
+        self.assertEqual(len(paused["state"]["undo"][0]), 6)
+        self.assertEqual(store, {"value": 3, "calls": [1, 2]})
+        state["limit"] = None
+        resumed = runner.run(plan, paused["id"])
+        self.assertEqual(resumed["status"], "complete", resumed)
+        self.assertEqual(store, {"value": 4, "calls": [1, 2, 1]})
+
+    def test_resume_still_checks_independent_scopes(self):
+        store = {"value": 0, "other": 0, "calls": []}
+
+        def observe(name):
+            return lambda: Observation("sim." + name, {name: store[name]})
+
+        def bump(name, amount):
+            def call():
+                store[name] += amount
+                store["calls"].append(name)
+                return store[name]
+
+            return call
+
+        self.tools["value.one"] = Tool(
+            {},
+            bump("value", 1),
+            True,
+            observe("value"),
+            matches=lambda r, f: f["value"] == r,
+            scope="value",
+        )
+        self.tools["other.one"] = Tool(
+            {},
+            bump("other", 1),
+            True,
+            observe("other"),
+            matches=lambda r, f: f["other"] == r,
+            scope="other",
+        )
+        self.tools["value.two"] = Tool(
+            {},
+            bump("value", 2),
+            True,
+            observe("value"),
+            matches=lambda r, f: f["value"] == r,
+            scope="value",
+        )
+        plan = mission(
+            {"id": "a", "tool": "value.one", "after": ["$last.value", "eq", 1]},
+            {"id": "b", "tool": "other.one", "after": ["$last.other", "eq", 1], "needs": ["a"]},
+            {"id": "c", "tool": "value.two", "after": ["$last.value", "eq", 3], "needs": ["b"]},
+        )
+        runner, state = self._pausing_engine(2)
+        paused = runner.run(plan)
+        self.assertEqual(paused["status"], "paused", paused)
+        store["value"] = 99
+        state["limit"] = None
+        with self.assertRaises(VerificationError):
+            runner.run(plan, paused["id"])
+        self.assertEqual(store["calls"], ["value", "other"])
+        row = self.mem.db.execute("SELECT status FROM runs WHERE id=?", (paused["id"],)).fetchone()
+        self.assertEqual(row[0], "paused")
+
+    def test_resume_default_scope_keeps_strict_argument_checks(self):
+        slots = {}
+
+        def put(slot, value):
+            slots[slot] = value
+            return value
+
+        def observe_slots(**_):
+            return Observation("sim.slots", {"slots": dict(slots)})
+
+        self.tools["plain.put"] = Tool(
+            {"slot": str, "value": int},
+            put,
+            True,
+            observe_slots,
+            matches=lambda r, f: r in f["slots"].values(),
+        )
+        self.tools["plain.read"] = Tool({}, lambda: observe_slots())
+        plan = mission(
+            {
+                "id": "a",
+                "tool": "plain.put",
+                "args": {"slot": "a", "value": 11},
+                "after": ["$last.slots.a", "eq", 11],
+            },
+            {
+                "id": "b",
+                "tool": "plain.put",
+                "args": {"slot": "b", "value": 22},
+                "after": ["$last.slots.b", "eq", 22],
+                "needs": ["a"],
+            },
+            {"id": "c", "tool": "plain.read", "needs": ["b"]},
+        )
+        runner, state = self._pausing_engine(2)
+        paused = runner.run(plan)
+        self.assertEqual(paused["status"], "paused", paused)
+        self.assertEqual(slots, {"a": 11, "b": 22})
+        slots["a"] = 99
+        state["limit"] = None
+        with self.assertRaises(VerificationError):
+            runner.run(plan, paused["id"])
+        self.assertEqual(slots, {"a": 99, "b": 22})
+
+    def test_agent_resume_after_pause_between_chained_oficina_writes(self):
+        runner, state = self._pausing_engine(3)
+        agent = Agent(runner, emit=self.events.append)
+        paused = agent.achieve("corrigir oficina")
+        self.assertEqual(paused["status"], "paused", paused)
+        self.assertEqual([a["status"] for a in paused["attempts"]], ["paused"])
+        self.assertEqual(self.env.oficina_state(), "fixed")
+        self.assertEqual(self.asks, ["oficina.seed", "oficina.fix"])
+        run_id = paused["attempts"][0]["run"]
+        snapshot = json.loads(
+            self.mem.db.execute("SELECT snapshot FROM runs WHERE id=?", (run_id,)).fetchone()[0]
+        )
+        self.assertEqual(len(snapshot["undo"]), 2)
+        self.assertEqual(self.mem.goal_get(paused["id"])["status"], "paused")
+
+        state["limit"] = None
+        resumed = agent.achieve(resume=paused["id"])
+        self.assertEqual(resumed["status"], "complete", resumed)
+        self.assertEqual(resumed["confidence"], 1.0)
+        self.assertEqual(self.env.oficina_state(), "fixed")
+        self.assertEqual(self.asks, ["oficina.seed", "oficina.fix"])
+        self.assertEqual(self.mem.goal_get(paused["id"])["status"], "complete")
+        verified = [
+            row[0]
+            for row in self.mem.db.execute(
+                "SELECT tool FROM events WHERE run=? AND kind='verified' AND tool LIKE 'oficina.%' ORDER BY rowid",
+                (run_id,),
+            )
+        ]
+        self.assertEqual(verified, ["oficina.seed", "oficina.test", "oficina.fix", "oficina.test"])
+
+    def test_agent_resume_rejects_diverged_chained_workshop(self):
+        runner, state = self._pausing_engine(3)
+        agent = Agent(runner, emit=self.events.append)
+        paused = agent.achieve("corrigir oficina")
+        self.assertEqual(paused["status"], "paused", paused)
+        target = self.env.oficina() / "media.py"
+        target.write_text("# custom\n", encoding="utf8")
+        state["limit"] = None
+        with self.assertRaises(VerificationError):
+            agent.achieve(resume=paused["id"])
+        self.assertEqual(target.read_text(encoding="utf8"), "# custom\n")
+        self.assertEqual(self.asks, ["oficina.seed", "oficina.fix"])
+        self.assertEqual(self.mem.goal_get(paused["id"])["status"], "paused")
 
     def test_agent_unplanned_goal(self):
         agent = self.agent()
@@ -740,6 +936,53 @@ class Operational(unittest.TestCase):
 
         unsupported = self.invoke(home, "goal", "usar habilidade fantasma", code=1)
         self.assertEqual(json.loads(unsupported.strip().splitlines()[-1])["status"], "unplanned")
+
+    def test_cli_chained_workshop_resume_and_divergence(self):
+        home = self.path / "cli chain"
+        out = self.invoke(
+            home, "goal", "corrigir oficina", "--pause-after", "3", code=1, answer="SIM\nSIM\n"
+        )
+        paused = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(paused["status"], "paused")
+        out = self.invoke(home, "goal", "--resume", paused["id"])
+        resumed = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(resumed["status"], "complete")
+        self.assertEqual(resumed["confidence"], 1.0)
+        rows = [json.loads(line) for line in out.strip().splitlines() if line.startswith("{")]
+        self.assertEqual([r for r in rows if r.get("kind") == "granted"], [])
+        verified = [r.get("tool") for r in rows if r.get("kind") == "verified" and r.get("path") != "goal"]
+        self.assertEqual(verified, ["oficina.test", ""])
+        self.assertEqual(
+            [r.get("tool") for r in rows if r.get("path") == "goal" and r.get("kind") == "complete"],
+            [""],
+        )
+
+        home2 = self.path / "cli diverge"
+        out = self.invoke(
+            home2, "goal", "corrigir oficina", "--pause-after", "3", code=1, answer="SIM\nSIM\n"
+        )
+        paused2 = json.loads(out.strip().splitlines()[-1])
+        media2 = home2 / "oficina" / "media.py"
+        fixed2 = media2.read_bytes()
+        media2.write_text("# custom\n", encoding="utf8")
+        refused = subprocess.run(
+            [sys.executable, "-m", "genesis", "goal", "--resume", paused2["id"]],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GENESIS_HOME": str(home2)},
+            timeout=40,
+        )
+        self.assertEqual(refused.returncode, 2)
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertIn("checkpoint diverged", refused.stderr)
+        self.assertEqual(media2.read_text(encoding="utf8"), "# custom\n")
+        goals = json.loads(self.invoke(home2, "goals"))
+        self.assertIn([paused2["id"], "corrigir oficina", "paused"], [g[:3] for g in goals])
+
+        media2.write_bytes(fixed2)
+        out = self.invoke(home2, "goal", "--resume", paused2["id"])
+        self.assertEqual(json.loads(out.strip().splitlines()[-1])["status"], "complete")
+        self.assertEqual(media2.read_bytes(), fixed2)
 
 
 if __name__ == "__main__":

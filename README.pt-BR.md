@@ -6,7 +6,7 @@
 
 A GENESIS é uma ferramenta de automação local em Python. Você descreve a tarefa em JSON ou diz um objetivo em português ou inglês, confere o plano, autoriza alterações e verifica o resultado. Um supervisor de objetivos pode replanejar após uma falha e retomar trabalhos pausados, enquanto um modelo de ambiente com fontes guarda observações verificadas. O histórico fica em um banco SQLite no seu computador. O núcleo funciona offline com a biblioteca padrão do Python.
 
-**0.4.0 · Alfa**  |  **Python 3.11+**  |  **MIT**  |  **Integrações experimentais no Windows**
+**0.4.1 · Alfa**  |  **Python 3.11+**  |  **MIT**  |  **Integrações experimentais no Windows**
 
 ## Experimente em um minuto
 
@@ -68,7 +68,7 @@ flowchart LR
 
 O motor prioriza as alternativas de leitura declaradas com base nos resultados anteriores. Um laboratório separado combina operações e aprende movimentos em um simulador. Ele não tem acesso ao teclado, ao desktop ou ao Studio. Uma regra descoberta não concede novas permissões.
 
-Acima do motor, o supervisor de objetivos pede um plano Mission V2 ao planejador, compila e valida tudo antes de qualquer efeito e registra cada tentativa. As falhas são classificadas (permissão, comunicação, ambiente, ferramenta, planejamento, implementação). Falhas de planejamento são limitadas por `--max-attempts`; o mesmo plano que falhou não é repetido, exceto uma nova tentativa transitória de comunicação; negação de permissão encerra na hora; execuções pausadas ou incertas nunca são repetidas automaticamente. Objetivos pausados retomam do checkpoint salvo do motor depois de reconferir os efeitos anteriores. O planejador de regras incluído funciona offline. Um provedor opcional compatível com chat completions só é usado com `--provider llm` e as variáveis `GENESIS_LLM_URL`, `GENESIS_LLM_MODEL` e, se preciso, `GENESIS_LLM_KEY`; a saída dele não recebe confiança especial.
+Acima do motor, o supervisor de objetivos pede um plano Mission V2 ao planejador, compila e valida tudo antes de qualquer efeito e registra cada tentativa. As falhas são classificadas (permissão, comunicação, ambiente, ferramenta, planejamento, implementação). Falhas de planejamento são limitadas por `--max-attempts`; o mesmo plano que falhou não é repetido, exceto uma nova tentativa transitória de comunicação; negação de permissão encerra na hora; execuções pausadas ou incertas nunca são repetidas automaticamente. Objetivos pausados retomam do checkpoint salvo do motor depois de reobservar a última escrita verificada de cada escopo de recurso declarado: escritas encadeadas como seed → fix da oficina retomam com segurança, enquanto escopos independentes e ferramentas sem escopo declarado são conferidos de forma estrita e a divergência externa é recusada. O planejador de regras incluído funciona offline. Um provedor opcional compatível com chat completions só é usado com `--provider llm` e as variáveis `GENESIS_LLM_URL`, `GENESIS_LLM_MODEL` e, se preciso, `GENESIS_LLM_KEY`; a saída dele não recebe confiança especial.
 
 O modelo de ambiente guarda fatos com fonte, confiança, horário de observação e situação de validade (TTL) no SQLite. Execuções de objetivos só o atualizam com observações verificadas de forma independente, e `world --refresh` chama apenas consultas de leitura. Uma observação não verificada nunca vira fato confiável. Veja [ARCHITECTURE.md](ARCHITECTURE.md) para o mapa de módulos e fronteiras de confiança.
 

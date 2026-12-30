@@ -32,13 +32,19 @@ class Tool:
     undo: Callable | None = None
     version: str = "1"
     matches: Callable | None = None
+    scope: str | Callable | None = None
 
     def schema(self):
-        return {
+        doc = {
             "params": {k: v.__name__ for k, v in self.params.items()},
             "write": self.write,
             "version": self.version,
         }
+        if self.scope:
+            doc["scope"] = (
+                self.scope if isinstance(self.scope, str) else getattr(self.scope, "__name__", "custom")
+            )
+        return doc
 
 
 def category(exc):
@@ -68,6 +74,20 @@ class Engine:
 
     def catalog(self):
         return {n: t.schema() for n, t in self.tools.items()}
+
+    def scope_key(self, name, args):
+        """Group writes whose observable state is superseded by the latest write in the group.
+
+        Tools without an explicit scope keep strict per-call validation on resume, so undeclared
+        tools never lose divergence checks. A shared scope is a tool-author contract that the
+        latest write's verification covers the current state of that resource.
+        """
+        scope = self.tools[name].scope
+        if callable(scope):
+            scope = scope(args)
+        if isinstance(scope, str) and scope.strip():
+            return "scope:" + scope.strip()
+        return "identity:" + name + ":" + encode(args)
 
     def run_goal(self, goal, planner, resume=None):
         proposal = planner.propose(goal, self.catalog())
@@ -162,7 +182,9 @@ class Engine:
                     pending_write = t.write
                     output = t.call(**args)
                     if t.write:
-                        st["undo"].append([name, args, output, s["after"], st["index"]])
+                        st["undo"].append(
+                            [name, args, output, s["after"], st["index"], self.scope_key(name, args)]
+                        )
                         obs = verify(t, args)
                     else:
                         obs = output
@@ -242,13 +264,21 @@ class Engine:
                         )
 
         if resume:
+            # Re-observe the latest write of each scope. Earlier writes in the same scope were
+            # verified when they ran and were superseded by later verified writes on that state.
             checked = set()
-            for name, args, receipt, predicate, index in reversed(st["undo"]):
-                identity = (name, encode(args))
-                if identity in checked:
+            for entry in reversed(st["undo"]):
+                name, args, receipt, predicate, index = entry[:5]
+                key = entry[5] if len(entry) > 5 else "identity:" + name + ":" + encode(args)
+                if key in checked:
                     continue
-                checked.add(identity)
-                obs = verify(self.tools[name], args)
+                checked.add(key)
+                try:
+                    obs = verify(self.tools[name], args)
+                except VerificationError:
+                    raise
+                except Exception as exc:
+                    raise VerificationError("checkpoint diverged") from exc
                 if not condition(predicate, {**st, "last": obs.facts, "index": index}):
                     raise VerificationError("checkpoint diverged")
                 matches = self.tools[name].matches
@@ -269,7 +299,8 @@ class Engine:
                 else "failed"
             )
             log("mission", "failed", detail={"category": category(exc), "error": str(exc)[:180]})
-            for name, args, receipt, _, _ in reversed(st["undo"]):
+            for entry in reversed(st["undo"]):
+                name, args, receipt = entry[0], entry[1], entry[2]
                 try:
                     undo = self.tools[name].undo
                     if not undo:

@@ -1,4 +1,4 @@
-# Arquitetura · GENESIS 0.4.0
+# Arquitetura · GENESIS 0.4.1
 
 [Início](README.pt-BR.md) · [Guia](docs/pt-BR/GUIA.md) · [Testes](TESTES.md) · [Handoff](GENESIS_HANDOFF.md)
 
@@ -29,7 +29,7 @@ flowchart TD
 | Ambiente | [genesis/world.py](genesis/world.py) | Fatos normalizados por fonte (`desktop`, `studio`, `project`, `oficina`, `lab`), confiança, idade, TTL (`fresh`/`stale`), resumo, fontes ausentes e `refresh` apenas com ferramentas de leitura. |
 | Provedores | [genesis/providers.py](genesis/providers.py) | Protocolo mínimo `complete(system, prompt)`; `OpenAICompatible` via `urllib` da biblioteca padrão, HTTP só para loopback e HTTPS para o resto; `LLMPlanner` extrai JSON e devolve proposta não confiável. |
 | Planejamento | [genesis/planning.py](genesis/planning.py) | Validação estrutural de Mission V2, ordenação por dependências, expansão de habilidades, referências, condições, limites e orçamento. |
-| Execução | [genesis/engine.py](genesis/engine.py) | Fila de passos, autorização de escrita, tentativas limitadas, observação com `confidence >= 0.8`, predicados, `matches`, estratégia por contexto, checkpoint e rollback por recibos. |
+| Execução | [genesis/engine.py](genesis/engine.py) | Fila de passos, autorização de escrita, tentativas limitadas, observação com `confidence >= 0.8`, predicados, `matches`, estratégia por contexto, checkpoint com escopo de escrita (`Tool.scope`) e rollback por recibos. |
 | Memória | [genesis/memory.py](genesis/memory.py) | SQLite local: execuções, eventos, estratégias, habilidades, mundo, objetivos e missões; `last_failure` combina o evento de missão falha com a falha de passo imediatamente anterior. |
 | Aprendizado | [genesis/learning.py](genesis/learning.py) | `derive` extrai proposta de episódio linear verificado (somente leitura por padrão; escrita com `allow_writes=True`), `summary` exporta eventos. Inferência e reforço ficam isolados em `inference.py` e `reinforcement.py`. |
 | Adaptadores | [genesis/adapters.py](genesis/adapters.py) | Ferramentas confiáveis: cálculo, análise sintética, projeto cronômetro, bancada Tk, oficina, observação DeskDive e descoberta Roblox MCP. Integrações são conectadas sob demanda. |
@@ -43,7 +43,7 @@ flowchart TD
 4. `Engine.run` executa passos em ordem topológica, pede autorização em toda escrita, valida argumentos dinâmicos e pós-condições e salva checkpoint a cada passo concluído.
 5. Em sucesso verificado, `Agent._learn_world` lê os eventos `observation`/`verified` do run e atualiza o `World` apenas quando o estado final é `complete`, `paused` ou `uncertain` (evitando fatos de escritas já desfeitas por rollback).
 6. Em falha, `mem.last_failure` retorna categoria, ferramenta, passo e tipo. `permission` encerra `denied`; caso contrário, registra `replan` e tenta de novo com `context.failures`, `context.previous`, habilidades aprovadas e resumo do ambiente até `max_attempts`.
-7. Em pausa, estado do objetivo, missão e run id são salvos. `resume=ID` aceita apenas `paused`, revalida o checkpoint no motor e continua; se o run retomado falhar, o ciclo de replanejamento segue normalmente.
+7. Em pausa, estado do objetivo, missão e run id são salvos. `resume=ID` aceita apenas `paused`, revalida o checkpoint no motor reobservando a última escrita verificada de cada escopo e continua; se o run retomado falhar, o ciclo de replanejamento segue normalmente. Divergência na revalidação interrompe a retomada com `checkpoint diverged`/`context diverged` antes de qualquer novo efeito; o objetivo permanece `paused` e a CLI sai com código 2.
 
 ### Estados de objetivo
 
@@ -59,6 +59,15 @@ flowchart TD
 | `invalid_plan` (tentativa) | Proposta do planejador não compilou; registrada como tentativa de planejamento, limitada por `max_attempts` e deduplicada. |
 
 Categorias de falha do motor: `permission`, `communication`, `environment`, `planning`, `tool`, `implementation`. O planejador de regras usa a falha anterior para escolher variantes de recuperação (por exemplo, `oficina_recovery`, plano de software que não reconstrói quando já falhou, `oficina` ausente após rollback).
+
+## Retomada com múltiplas escritas (escopos)
+
+- `Tool.scope` (string ou função `args -> str`) declara quais escritas compartilham o mesmo estado observável e podem ser substituídas por uma escrita posterior verificada. O campo entra no `schema()` somente quando declarado, então ferramentas sem escopo mantêm a assinatura de catálogo anterior.
+- Escopos incluídos: `oficina.seed`/`oficina.fix` → `oficina` (a verificação de cada uma lê o conjunto completo de arquivos e conteúdos); `lab.press` → `lab` (a observação confere janela/pid e contagem); `project.build` → `project` (inspeção confere o modelo de arquivos).
+- Cada escrita confirmada acrescenta `[nome, args, recibo, after, index, scope_key]` a `st["undo"]`. Na retomada, o motor percorre o undo em ordem reversa e valida apenas a primeira entrada de cada escopo (a mais recente): chama `verify`, confere a pós-condição `after` com os fatos atuais e `matches(recibo, fatos)`. Escritas anteriores do mesmo escopo foram verificadas quando executaram e foram substituídas; não têm a pós-condição intermediária reaplicada.
+- Ferramentas sem escopo usam chave de identidade `nome + args`; cada chamada distinta continua validada estritamente como antes. Isso é conservador de propósito: um escopo só pode ser compartilhado quando o autor da ferramenta garante que a verificação da última escrita cobre todo o recurso compartilhado (por exemplo, não compartilhar escopo entre arquivos independentes de uma ferramenta genérica).
+- Entradas antigas de undo com 5 campos (checkpoints da 0.4.0) caem na validação estrita por identidade. Exceções ao reobservar durante a retomada (por exemplo, arquivo alterado que faz o verificador recusar) viram `VerificationError("checkpoint diverged")`, sem tocar nos arquivos. Se o estado for restaurado ao esperado, a mesma retomada pode ser tentada de novo; o rollback de falhas continua percorrendo todas as entradas do undo em ordem reversa.
+- Limite do contrato: recursos efêmeros continuam não retomáveis entre processos — a janela Tk da bancada fecha com o processo, então a reobservação de `lab.press` falha como divergência por design. Um escopo mal declarado (verificação da última escrita que não cubra todo o recurso) enfraqueceria a checagem; por isso os escopos ficam restritos às ferramentas conhecidas e documentados em [AGENTS.md](AGENTS.md).
 
 ## Modelo de ambiente
 
@@ -96,11 +105,11 @@ Limites: `compile_plan` restringe 64 passos por bloco, 256 expansões, 6 níveis
 - Observações externas são normalizadas em `Observation`; o adaptador DeskDive pede modo semântico sem imagem e remove campos protegidos antes de guardar nós.
 - O provedor opcional só é chamado com `--provider llm`; envia objetivo, catálogo, nomes de habilidades aprovadas, contexto de tentativas e resumo do ambiente; não envia banco bruto nem capturas.
 - Segredos não são gravados: a chave do provedor vem de variável de ambiente e só é usada no cabeçalho da requisição.
-- Limitações conhecidas: retomada de um plano com múltiplas escritas pode invalidar a pós-condição de uma escrita anterior após escritas posteriores (o motor reobserva recibos em ordem reversa); a oficina cobre recuperação por replanejamento, não checkpoint multi-escrita. O planejador de regras cobre famílias declaradas, não linguagem aberta. A qualidade de modelos reais de LLM não é avaliada pelos testes offline.
+- Limitações conhecidas: a retomada multi-escrita depende do contrato `Tool.scope` (ferramentas sem escopo continuam estritas por chamada; recursos efêmeros como a janela da bancada não retomam entre processos); o planejador de regras cobre famílias declaradas, não linguagem aberta; a qualidade de modelos reais de LLM não é avaliada pelos testes offline.
 
 ## Pontos de extensão
 
-- **Nova ferramenta confiável:** adicionar em `Adapters.tools()` com `params`, verificação, `undo` e `matches` quando for escrita; incluir em `cli.EFFECTS` para prévia; mapear em `Agent.WORLD_SOURCES` e `World.TTLs`/`REFRESH` se produzir fato de ambiente; adicionar testes em `tests/test_operational.py`.
+- **Nova ferramenta confiável:** adicionar em `Adapters.tools()` com `params`, verificação, `undo` e `matches` quando for escrita; declarar `scope` somente se várias escritas compartilham o mesmo recurso e a verificação da mais recente cobre todo ele; incluir em `cli.EFFECTS` para prévia; mapear em `Agent.WORLD_SOURCES` e `World.TTLs`/`REFRESH` se produzir fato de ambiente; adicionar testes em `tests/test_operational.py`.
 - **Novo operador de objetivo:** criar `op_*` em `planner.py` usando `Builder.need`/`Builder.var`, registrar em `RULES` e testar composição, compilação e execução. Preferir cláusulas declarativas e pós-condições verificáveis.
 - **Novo provedor:** implementar `complete(system, prompt)` e ligar em `LLMPlanner`; a saída continua sendo Mission V2 validada por `compile_plan`.
 - **Nova integração:** manter conexão sob demanda em `connect.py`/`adapters.py`, sem tornar dependência obrigatória e sem segredos no repositório.

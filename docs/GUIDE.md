@@ -100,7 +100,7 @@ Predicates are three-item arrays using eq, ne, lt, le, gt, ge or in. Reference `
 
 Try `python -m genesis run "@software"`. The timer example asks before creating files under `cronometro`. Reply YES or SIM to approve once. The adapter checks both sources before running the fixed tests in a child interpreter. A mismatched file is preserved.
 
-For a visible pause, open `python -m genesis gui`, choose **Soma em etapas**, enable **Uma etapa**, then **Executar**. Disable the checkbox and choose **Retomar**. The CLI equivalent for an existing pause is `python -m genesis run "@retomar" --resume ID`. Use the same mission and home. Resume checks the plan signature and re-observes previous effects. A changed or closed test window can invalidate a checkpoint.
+For a visible pause, open `python -m genesis gui`, choose **Soma em etapas**, enable **Uma etapa**, then **Executar**. Disable the checkbox and choose **Retomar**. The CLI equivalent for an existing pause is `python -m genesis run "@retomar" --resume ID`. Use the same mission and home. Resume checks the plan signature and re-observes previous effects. Writes sharing a declared scope are validated by their latest verified write, so chained writes can resume; a changed workspace or closed test window still invalidates a checkpoint.
 
 Cancellation is cooperative. A blocking call can outlast its deadline. Only paused runs can resume. Inspect the application before retrying after a crash, failure or uncertain write. Rollback is best effort and depends on adapter receipts.
 
@@ -133,7 +133,7 @@ python -m genesis goal --resume GOAL_ID
 python -m genesis goals
 ```
 
-`--pause-after N` stops before the next step once N verified steps were emitted; the goal is saved as `paused` with the mission and run checkpoint. `goal --resume ID` re-validates the checkpoint and re-observes prior effects before continuing; it only accepts a paused goal. A goal can also pause from a resumed state when `--pause-after` is supplied again. Resume checks the plan signature and prior effects, so a changed workspace, closed test window or an invalidated postcondition from a later write requires inspection before a new attempt.
+`--pause-after N` stops before the next step once N verified steps were emitted; the goal is saved as `paused` with the mission and run checkpoint. `goal --resume ID` re-validates the checkpoint and re-observes prior effects before continuing; it only accepts a paused goal. A goal can also pause from a resumed state when `--pause-after` is supplied again. On resume the engine re-observes the latest verified write of each declared resource scope and checks its postcondition and `matches`; earlier writes in the same scope were verified when they ran and were superseded by later writes on that state (for example `oficina.seed` → `oficina.fix`, or `lab.press` repetitions). Independent scopes and tools without a declared scope keep strict per-call validation. A changed workspace, closed test window or tampered value still makes resume fail with `checkpoint diverged`/`context diverged` (CLI exit code 2), leaving the goal paused, files untouched and earlier approvals not repeated; restoring the expected state allows resuming. For example, pause the workshop between seed and fix with `python -m genesis goal "corrigir oficina" --pause-after 3`, approve both writes, then run `python -m genesis goal --resume ID`.
 
 ### Workshop with a deliberate fault
 
